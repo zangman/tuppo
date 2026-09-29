@@ -189,6 +189,55 @@ function getContactName(chatId) {
     });
 }
 
+// Media attachments are saved here (a 'media' folder next to this file)
+const MEDIA_DIR = path.join(__dirname, 'media');
+
+// Fallback extensions for media types that don't carry a filename (images, video, audio, stickers)
+const MIME_EXTENSIONS = {
+    'image/jpeg': 'jpg',
+    'image/png': 'png',
+    'image/webp': 'webp',
+    'image/gif': 'gif',
+    'video/mp4': 'mp4',
+    'video/3gpp': '3gp',
+    'audio/ogg': 'ogg',
+    'audio/mpeg': 'mp3',
+    'application/pdf': 'pdf',
+    'application/zip': 'zip',
+    'text/plain': 'txt',
+};
+
+// Download a message's media (image, document, audio, video, sticker, ...) to
+// MEDIA_DIR. Returns the saved file path, or null if the media is unavailable
+// (e.g. expired on WhatsApp's side) or the download fails. Never throws.
+async function saveMessageMedia(msg) {
+    try {
+        const media = await msg.downloadMedia();
+        if (!media) {
+            console.warn(`Media for ${msg.id._serialized} could not be downloaded (expired or unavailable)`);
+            return null;
+        }
+
+        fs.mkdirSync(MEDIA_DIR, { recursive: true });
+
+        // Keep the original name for documents; derive one from the mimetype otherwise.
+        let name = media.filename ? path.basename(media.filename) : 'media';
+        if (!path.extname(name)) {
+            const ext = (media.mimetype && MIME_EXTENSIONS[media.mimetype]) || 'bin';
+            name += `.${ext}`;
+        }
+        // Prefix with the (sanitized) message ID so the file maps back to the DB row
+        const safeId = msg.id._serialized.replace(/[:\\]/g, '-');
+        const filePath = path.join(MEDIA_DIR, `${safeId}-${name}`);
+        fs.writeFileSync(filePath, Buffer.from(media.data, 'base64'));
+        console.log(`Saved ${media.mimetype} attachment: ${filePath}`);
+        return filePath;
+    } catch (e) {
+        console.error(`Media download failed for ${msg.id._serialized}: ${e.message}`);
+        return null;
+    }
+}
+
 // Message Listener
 client.on('message_create', async (msg) => {
     try {
@@ -208,6 +257,12 @@ client.on('message_create', async (msg) => {
         // If it's still empty, it's a system message, ciphertext, or junk - skip it!
         if (!textContent) {
             return;
+        }
+
+        // Download any attached media to the media folder (runs before the
+        // slow chat resolution below; failures never block the DB insert)
+        if (msg.hasMedia) {
+            await saveMessageMedia(msg);
         }
 
         // Derive the chat ID straight from the message. This always works and
