@@ -148,6 +148,17 @@ const db = new sqlite3.Database(DB_PATH, (err) => {
             )`, (err) => {
                 if (err) console.error('Error creating messages_for_owner table:', err.message);
             });
+
+            db.run(`CREATE TABLE IF NOT EXISTS drive_deletion_proposals (
+                proposal_id TEXT PRIMARY KEY,
+                file_id TEXT,
+                file_name TEXT,
+                file_mime TEXT,
+                status TEXT DEFAULT 'pending',
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            )`, (err) => {
+                if (err) console.error('Error creating drive_deletion_proposals table:', err.message);
+            });
         });
     }
 });

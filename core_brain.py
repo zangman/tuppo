@@ -11,6 +11,7 @@ import tools.calc as calc
 import tools.fetch_page as fetch_page
 import tools.gmail as gmail
 import tools.google_calendar as google_calendar
+import tools.google_drive as google_drive
 import tools.owner_profile as owner_profile
 import tools.rubiks_scramble as rubiks_scramble
 import tools.searxng_search as searxng_search
@@ -190,6 +191,20 @@ async def _handle_email_tools(tool_name, args):
   return None
 
 
+async def _handle_drive_tools(tool_name, args):
+  """Handle search_drive_files, read_drive_file, create_drive_doc, propose_drive_file_deletion. Returns result string or None."""
+  if tool_name == 'search_drive_files':
+    return await asyncio.to_thread(google_drive.search_drive_files, args.get('query', ''), args.get('max_results', 10))
+  elif tool_name == 'read_drive_file':
+    return await asyncio.to_thread(google_drive.read_drive_file, args['file_id'])
+  elif tool_name == 'create_drive_doc':
+    return await asyncio.to_thread(google_drive.create_drive_doc, args['title'], args.get('content', ''),
+                                   args.get('folder_id'))
+  elif tool_name == 'propose_drive_file_deletion':
+    return await asyncio.to_thread(google_drive.propose_drive_file_deletion, args['file_id'])
+  return None
+
+
 # ---------------------------------------------------------------------------
 # Main tool dispatcher
 # ---------------------------------------------------------------------------
@@ -217,6 +232,7 @@ async def execute_tool(tc, session_id):
       lambda: _handle_calendar_tools(tool_name, args),
       lambda: _handle_profile_tools(tool_name, args),
       lambda: _handle_email_tools(tool_name, args),
+      lambda: _handle_drive_tools(tool_name, args),
       lambda: db_tools.handle_find_whatsapp_chat(args, db_path) if tool_name == 'find_whatsapp_chat' else None,
       lambda: db_tools.handle_propose_whatsapp_message(args, db_path)
       if tool_name == 'propose_whatsapp_message' else None,

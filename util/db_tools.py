@@ -186,6 +186,31 @@ def update_event_proposal_status(proposal_id, status, db_path):
   conn.close()
 
 
+def get_drive_deletion_proposal(proposal_id, db_path):
+  """Return (file_id, file_name, file_mime, status) for a Drive deletion proposal, or None."""
+  conn = sqlite3.connect(db_path, timeout=10.0)
+  cursor = conn.cursor()
+  cursor.execute(
+    "SELECT file_id, file_name, file_mime, status FROM drive_deletion_proposals WHERE proposal_id = ?",
+    (proposal_id,),
+  )
+  row = cursor.fetchone()
+  conn.close()
+  return row
+
+
+def update_drive_deletion_proposal_status(proposal_id, status, db_path):
+  """Update status of a Drive deletion proposal."""
+  conn = sqlite3.connect(db_path, timeout=10.0)
+  cursor = conn.cursor()
+  cursor.execute(
+    "UPDATE drive_deletion_proposals SET status = ? WHERE proposal_id = ?",
+    (status, proposal_id),
+  )
+  conn.commit()
+  conn.close()
+
+
 def update_whatsapp_proposal_status(proposal_id, status, db_path):
   """Update status of a WhatsApp message proposal."""
   conn = sqlite3.connect(db_path, timeout=10.0)

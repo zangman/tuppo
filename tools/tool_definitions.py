@@ -4,7 +4,7 @@ Three tiers of tool access, determined by session ID prefix:
 
   PUBLIC_TOOLS    — available to all sessions (3 tools: calc, searxng_search, fetch_page)
   WHATSAPP_TOOLS  — PUBLIC_TOOLS + calendar availability & proposal (5 tools total)
-  ADMIN_TOOLS     — PUBLIC_TOOLS + full admin suite (21 tools total)
+  ADMIN_TOOLS     — PUBLIC_TOOLS + full admin suite (31 tools total)
 
 Session routing:
   - session_id starts with "tg_" → ADMIN_TOOLS
@@ -675,6 +675,94 @@ ADMIN_TOOLS = PUBLIC_TOOLS + [
           }
         },
         "required": ["message_ids"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name":
+        "search_drive_files",
+      "description":
+        "Search or list files in the owner's Google Drive. Returns file IDs, names, types, modified times, and links. Use this to find a document before reading it with read_drive_file. Leave query empty to list recent files. Admin only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Text to search in file names (e.g. 'budget 2026'). Optional."
+          },
+          "max_results": {
+            "type": "integer",
+            "description": "Max files to return (default 10, max 50)",
+            "default": 10
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name":
+        "read_drive_file",
+      "description":
+        "Read the content of a Google Drive file by its file ID (from search_drive_files results). Google Docs are exported to plain text; other text files are downloaded. Binary files (PDFs, images) cannot be read. Admin only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "file_id": {
+            "type": "string",
+            "description": "The Drive file ID (from search_drive_files results)"
+          }
+        },
+        "required": ["file_id"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name":
+        "create_drive_doc",
+      "description":
+        "Create a new Google Doc in the owner's Drive with a title and optional plain text content. Returns the document URL. Admin only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Title of the document"
+          },
+          "content": {
+            "type": "string",
+            "description": "Plain text content of the document (optional)"
+          },
+          "folder_id": {
+            "type": "string",
+            "description": "Drive folder ID to create the document in (optional; defaults to My Drive root)"
+          }
+        },
+        "required": ["title"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name":
+        "propose_drive_file_deletion",
+      "description":
+        "Propose deleting a Google Drive file (file ID from search_drive_files results). The file is NOT deleted immediately: a proposal is sent to the owner on Telegram with Approve/Reject buttons, and the file is moved to the Drive trash only after the owner explicitly presses Approve. ALWAYS use this tool for any request to delete a Drive file — never call anything else for deletions. Admin only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "file_id": {
+            "type": "string",
+            "description": "The Drive file ID (from search_drive_files results)"
+          }
+        },
+        "required": ["file_id"]
       }
     }
   },

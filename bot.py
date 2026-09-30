@@ -13,6 +13,7 @@ from telegram.ext import ApplicationBuilder, CallbackQueryHandler, CommandHandle
 import core_brain
 import scheduler_manager
 import tools.google_calendar as google_calendar
+import tools.google_drive as google_drive
 import tools.notes as notes
 import util.config as config
 import util.get_health as get_health
@@ -237,6 +238,28 @@ async def handle_event_proposal(update: Update, context: ContextTypes.DEFAULT_TY
     proposal_id = data[10:]
     db_tools.update_whatsapp_proposal_status(proposal_id, 'cancelled', db_path)
     await query.edit_message_text(text="❌ Message cancelled.", reply_markup=None)
+
+  elif data.startswith("dapp_"):
+    proposal_id = data[5:]
+    row = db_tools.get_drive_deletion_proposal(proposal_id, db_path)
+
+    if not row:
+      await query.edit_message_text(text="Error: Proposal not found.", reply_markup=None)
+      return
+
+    file_id, file_name, _file_mime, status = row
+    if status != 'pending':
+      await query.edit_message_text(text="This proposal was already processed.", reply_markup=None)
+      return
+
+    result = await asyncio.to_thread(google_drive.delete_drive_file, file_id)
+    db_tools.update_drive_deletion_proposal_status(proposal_id, 'approved', db_path)
+    await query.edit_message_text(text=f"✅ Deletion approved.\n\nFile: {file_name}\n{result}", reply_markup=None)
+
+  elif data.startswith("drej_"):
+    proposal_id = data[5:]
+    db_tools.update_drive_deletion_proposal_status(proposal_id, 'rejected', db_path)
+    await query.edit_message_text(text="❌ Deletion rejected. File was not touched.", reply_markup=None)
 
 
 async def _send_error_message(context, chat_id):

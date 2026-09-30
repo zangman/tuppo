@@ -29,6 +29,7 @@ An AI personal assistant that runs on a local LLM (llama.cpp) and integrates wit
 - **Human-in-the-loop WhatsApp messaging** - propose messages and approve/cancel via inline buttons
 - **Scheduling** - set one-time or recurring reminders, WhatsApp messages, group summaries, and dynamic LLM tasks
 - **Google Calendar** - list, create, update, and delete events across personal + home calendars
+- **Google Drive** - search and read Drive files (Google Docs exported to plain text), create new Google Docs, and delete files via human-in-the-loop Telegram approval (Approve/Reject buttons)
 - **Owner profile** - view and update current status (location, availability, focus)
 - **WhatsApp contact lookup** - resolve names to chat IDs
 - **Pending messages** - view messages that WhatsApp contacts left for you via the autoresponder
@@ -128,7 +129,7 @@ Both paths share the same `core_brain.py` for LLM communication, session managem
 - llama.cpp server running with OpenAI-compatible API
 - Node.js (for WhatsApp gateway)
 - Telegram bot token (from [@BotFather](https://t.me/BotFather))
-- Google OAuth credentials (`credentials.json`) for calendar access
+- Google OAuth credentials (`credentials.json`) for calendar, Gmail, and Drive access
 - SearXNG instance (optional, for web search) — [Docker install guide](https://docs.searxng.org/admin/installation-docker.html)
 
 ### 1. Install Python Dependencies
@@ -172,11 +173,12 @@ wa_group_add - Add group to autoresponder
 wa_group_remove - Remove group from autoresponder
 ```
 
-### 5. Set Up Google Calendar (Optional)
-Run the OAuth setup to generate `token.json`:
+### 5. Set Up Google APIs (Optional)
+Run the OAuth setup to generate `token.json` (shared by Calendar, Gmail, and Drive):
 ```bash
 python setup_auth.py
 ```
+Note: if you change the OAuth scopes, delete `token.json` first and upload the new one to the server.
 
 ### 6. Set Up WhatsApp Gateway (Optional)
 ```bash
@@ -239,7 +241,7 @@ All persistent data is stored in `whatsapp.db` (SQLite):
 - **Plaintext secrets** - Telegram bot token and other credentials are stored in plaintext files. Do not share the repository.
 - **SQLite backend** - fine for single-user use but not designed for high concurrency or large-scale message volumes.
 - **No message encryption** - all WhatsApp messages, proposals, and notes are stored unencrypted in `whatsapp.db`.
-- **Google Calendar OAuth** — the OAuth token expires periodically. You'll need to run `python setup_auth.py` occasionally to refresh it and keep calendar access working.
+- **Google OAuth** — the OAuth token (Calendar/Gmail/Drive) expires periodically. You'll need to run `python setup_auth.py` occasionally to refresh it and keep access working.
 - **Two calendars only** — Google Calendar integration supports only your personal (primary) calendar plus one additional "home" calendar. Extra calendars are not supported.
 
 ## Tools Used

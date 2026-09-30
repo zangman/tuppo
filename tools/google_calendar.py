@@ -15,15 +15,11 @@ from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 
 import util.config as config
+from tools.google_auth import SCOPES
 
 ROOT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT_DIR)
 
-# If modifying these scopes, delete the file token.json.
-SCOPES = [
-  'https://www.googleapis.com/auth/calendar.readonly', 'https://www.googleapis.com/auth/calendar.events',
-  'https://www.googleapis.com/auth/gmail.modify'
-]
 CREDENTIALS_FILE = os.path.join(ROOT_DIR, 'credentials.json')
 TOKEN_FILE = os.path.join(ROOT_DIR, 'token.json')
 

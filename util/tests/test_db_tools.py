@@ -78,6 +78,14 @@ def db_tools_db_path(tmp_path):
                  "requester_id TEXT, "
                  "status TEXT"
                  ")")
+  cursor.execute("CREATE TABLE drive_deletion_proposals ("
+                 "proposal_id TEXT, "
+                 "file_id TEXT, "
+                 "file_name TEXT, "
+                 "file_mime TEXT, "
+                 "status TEXT, "
+                 "created_at DATETIME DEFAULT CURRENT_TIMESTAMP"
+                 ")")
   conn.commit()
   conn.close()
   return str(db_path)
@@ -388,6 +396,50 @@ class TestUpdateEventProposalStatus:
     conn = sqlite3.connect(db_tools_db_path)
     cursor = conn.cursor()
     cursor.execute("SELECT status FROM event_proposals WHERE proposal_id = ?", ("ep1",))
+    assert cursor.fetchone()[0] == "approved"
+    conn.close()
+
+
+# ── get_drive_deletion_proposal ─────────────────────────────────────────
+
+
+class TestGetDriveDeletionProposal:
+
+  def test_found(self, db_tools_db_path):
+    conn = sqlite3.connect(db_tools_db_path)
+    conn.execute(
+      "INSERT INTO drive_deletion_proposals (proposal_id, file_id, file_name, file_mime, status) "
+      "VALUES (?, ?, ?, ?, ?)",
+      ("dp1", "f1", "old-contract.pdf", "application/pdf", "pending"),
+    )
+    conn.commit()
+    conn.close()
+    result = db_tools.get_drive_deletion_proposal("dp1", db_tools_db_path)
+    assert result == ("f1", "old-contract.pdf", "application/pdf", "pending")
+
+  def test_not_found(self, db_tools_db_path):
+    result = db_tools.get_drive_deletion_proposal("missing", db_tools_db_path)
+    assert result is None
+
+
+# ── update_drive_deletion_proposal_status ──────────────────────────────
+
+
+class TestUpdateDriveDeletionProposalStatus:
+
+  def test_update(self, db_tools_db_path):
+    conn = sqlite3.connect(db_tools_db_path)
+    conn.execute(
+      "INSERT INTO drive_deletion_proposals (proposal_id, file_id, file_name, file_mime, status) "
+      "VALUES (?, ?, ?, ?, ?)",
+      ("dp1", "f1", "old-contract.pdf", "application/pdf", "pending"),
+    )
+    conn.commit()
+    conn.close()
+    db_tools.update_drive_deletion_proposal_status("dp1", "approved", db_tools_db_path)
+    conn = sqlite3.connect(db_tools_db_path)
+    cursor = conn.cursor()
+    cursor.execute("SELECT status FROM drive_deletion_proposals WHERE proposal_id = ?", ("dp1",))
     assert cursor.fetchone()[0] == "approved"
     conn.close()
 

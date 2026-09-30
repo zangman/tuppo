@@ -2,15 +2,18 @@ import os
 
 from google_auth_oauthlib.flow import InstalledAppFlow
 
+# Keep this list in sync with SCOPES in tools/google_auth.py (used by the
+# server-side re-auth flow in tools/google_calendar.py).
 # If modifying these scopes, delete the file token.json.
 SCOPES = [
   'https://www.googleapis.com/auth/calendar.readonly', 'https://www.googleapis.com/auth/calendar.events',
-  'https://www.googleapis.com/auth/gmail.modify'
+  'https://www.googleapis.com/auth/gmail.modify', 'https://www.googleapis.com/auth/drive',
+  'https://www.googleapis.com/auth/documents'
 ]
 
 
 def main():
-  print("--- Google Calendar Local Auth Setup ---")
+  print("--- Google APIs Local Auth Setup (Calendar, Gmail, Drive) ---")
 
   if not os.path.exists('credentials.json'):
     print("Error: credentials.json not found in the current directory.")
