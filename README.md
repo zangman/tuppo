@@ -68,7 +68,24 @@ An AI personal assistant that runs on a local LLM (llama.cpp) and integrates wit
 | WhatsApp summaries | Periodic group chat summaries delivered to Telegram |
 | Dynamic LLM tasks | Run any LLM prompt on a schedule (e.g., daily news briefing) |
 
-Supports one-time (`execution_time`) or recurring (`cron_expression`) tasks. All tasks are persisted in SQLite and survive restarts.
+Supports one-time (`execution_time`) or recurring (`cron_expression`) tasks. Cron expressions are written in the owner's local timezone (`owner.timezone` in `config.yaml`). All tasks are persisted in SQLite and survive restarts.
+
+#### Task reliability
+
+A failed run is never the end of the story. Each attempt that throws an exception retries on a ladder:
+
+| Attempts | When |
+|----------|------|
+| 1 | the scheduled time |
+| 2-4 | +10, +20, +30 minutes |
+| 5-10 | then hourly for 6 hours |
+
+- **Recurring tasks never fail permanently.** When the ladder runs out, the current occurrence is abandoned and the task simply fires at its next cron time.
+- **One-time tasks** are marked `failed` after the ladder (there is no next occurrence to fall back on).
+- Errors in the task itself (unparseable `action_params`, unknown `action_type`, missing required params) skip the ladder — retrying them would fail identically.
+- A task whose retry would land after its own next cron fire skips the retry and lets the schedule take over.
+- Failures are log-only (no Telegram notification). Grep for `SCHEDULER task=<id>` for the whole attempt history, or ask the assistant to `list_scheduled_tasks`, which also lists dead tasks and their `last_error`.
+- Scheduled WhatsApp summaries read a rolling `timeframe_hours` window (default 24h) and never touch the `chat_status` read bookmarks, so retries and missed runs re-read the same messages instead of silently consuming them.
 
 ### Tools
 - **Web search** - local SearXNG instance for reliable search
@@ -226,7 +243,7 @@ All persistent data is stored in `whatsapp.db` (SQLite):
 | `whatsapp_messages` | All received WhatsApp messages |
 | `contacts` | Auto-populated contact/group directory |
 | `chat_status` | Last-read bookmarks per chat |
-| `scheduled_tasks` | Pending and completed scheduled tasks |
+| `scheduled_tasks` | Scheduled tasks; `status` (pending/completed/failed/cancelled) plus `retry_count`, `last_error`, `last_attempt_at` (added automatically at startup) |
 | `whatsapp_proposals` | Messages awaiting owner approval |
 | `event_proposals` | Calendar events awaiting owner approval |
 | `messages_for_owner` | Messages that contacts asked the bot to pass along |
@@ -243,6 +260,9 @@ All persistent data is stored in `whatsapp.db` (SQLite):
 - **No message encryption** - all WhatsApp messages, proposals, and notes are stored unencrypted in `whatsapp.db`.
 - **Google OAuth** — the OAuth token (Calendar/Gmail/Drive) expires periodically. You'll need to run `python setup_auth.py` occasionally to refresh it and keep access working.
 - **Two calendars only** — Google Calendar integration supports only your personal (primary) calendar plus one additional "home" calendar. Extra calendars are not supported.
+- **Scheduler needs a running process** — tasks fire only while `bot.py` is up. A window missed while the machine slept is caught up on the next tick, so a daily summary can arrive late.
+- **Scheduled summaries skip tool use** — the scheduler fetches the transcript and hands it to the LLM, so a scheduled summary cannot decide to look something up on its own.
+- **No log rotation** — `tuppo.log` grows without bound; truncate it manually if it gets large.
 
 ## Tools Used
 

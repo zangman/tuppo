@@ -315,16 +315,21 @@ ADMIN_TOOLS = PUBLIC_TOOLS + [
   {
     "type": "function",
     "function": {
-      "name":
-        "schedule_whatsapp_summary",
-      "description":
-        "Schedule a WhatsApp group summary. Summarizes ONLY new messages since the last report. For recurring reports, set is_recurring to true.",
+      "name": "schedule_whatsapp_summary",
+      "description": "Schedule a WhatsApp group summary. Each run summarises the last timeframe_hours of messages "
+                     "(default: 24), so a missed run simply covers a longer gap instead of losing messages. "
+                     "For recurring reports, set is_recurring to true.",
       "parameters": {
         "type": "object",
         "properties": {
           "group": {
             "type": "string",
             "description": "WhatsApp group name."
+          },
+          "timeframe_hours": {
+            "type": "integer",
+            "description": "Hours of message history to summarise (default 24, max 168).",
+            "default": 24
           },
           "is_recurring": {
             "type": "boolean",

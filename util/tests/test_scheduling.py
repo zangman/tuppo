@@ -111,6 +111,15 @@ class TestValidateScheduleArgs:
     assert err is None
     assert et == "2025-07-01T10:00:00"
 
+  def test_invalid_cron_rejected(self):
+    _, _, err = sched.validate_schedule_args({
+      "execution_time": "2025-07-01T10:00:00",
+      "is_recurring": True,
+      "cron_expression": "every night",
+    })
+    assert err is not None
+    assert "not a valid cron expression" in err
+
 
 # ── normalize_execution_time ──────────────────────────────────────────
 
@@ -333,7 +342,11 @@ class TestBuildDetailLines:
       "send_summary",
       {"group": "Work Team"},
     )
-    assert lines == ["Group: Work Team"]
+    assert lines == ["Group: Work Team", "Window: 24h of history"]
+
+  def test_send_summary_shows_explicit_window(self):
+    lines = sched.build_detail_lines("send_summary", {"group": "Work Team", "timeframe_hours": 6})
+    assert "Window: 6h of history" in lines
 
   def test_llm_task(self):
     lines = sched.build_detail_lines(
@@ -653,3 +666,260 @@ class TestComputeNextRunUtc:
     now_utc = pytz.utc.localize(datetime.datetime(2026, 9, 16, 22, 0, 30))
     with pytest.raises(pytz.exceptions.UnknownTimeZoneError):
       sched.compute_next_run_utc('0 22 * * *', now_utc, 'Not/AZone')
+
+
+# ── Retry ladder helpers ────────────────────────────────────────────
+
+# The real incident: task a107e91b (cron '0 22 * * *', Asia/Singapore) died on a
+# transient DNS error and was never tried again.
+INCIDENT_UTC = pytz.utc.localize(datetime.datetime(2026, 10, 10, 14, 0, 33))
+SGT = 'Asia/Singapore'
+NEXT_DAILY_FIRE = '2026-10-11T14:00:00+00:00'
+
+
+class TransientError(RuntimeError):
+  """Stands in for a network/DNS/LLM blip."""
+
+
+@pytest.fixture
+def retry_db_path(sched_db_path):
+  """Old-schema DB with the retry columns applied, like a live DB after startup."""
+  sched.ensure_task_schema(sched_db_path)
+  return sched_db_path
+
+
+def _read_task(db_path, task_id):
+  """Read (execution_time, status, retry_count, last_error) for a task."""
+  conn = sqlite3.connect(db_path)
+  row = conn.execute("SELECT execution_time, status, retry_count, last_error FROM scheduled_tasks WHERE task_id = ?",
+                     (task_id,)).fetchone()
+  conn.close()
+  return row
+
+
+def _add_task(db_path, task_id='t1', cron=None, action='send_summary'):
+  sched.insert_scheduled_task(db_path, task_id, 'o1', '2026-10-10T14:00:00+00:00', action, {'group': 'Expat Dads'},
+                              cron)
+
+
+def _set_attempts(db_path, task_id, attempts):
+  conn = sqlite3.connect(db_path)
+  conn.execute("UPDATE scheduled_tasks SET retry_count = ? WHERE task_id = ?", (attempts, task_id))
+  conn.commit()
+  conn.close()
+
+
+class TestEnsureTaskSchema:
+
+  def _columns(self, db_path):
+    conn = sqlite3.connect(db_path)
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(scheduled_tasks)")}
+    conn.close()
+    return cols
+
+  def test_adds_retry_columns(self, sched_db_path):
+    sched.ensure_task_schema(sched_db_path)
+    assert {'retry_count', 'last_error', 'last_attempt_at'} <= self._columns(sched_db_path)
+
+  def test_is_idempotent(self, sched_db_path):
+    sched.ensure_task_schema(sched_db_path)
+    _add_task(sched_db_path)
+    sched.ensure_task_schema(sched_db_path)
+    _, status, retry_count, _ = _read_task(sched_db_path, 't1')
+    assert status == 'pending'
+    assert retry_count == 0
+
+
+class TestNextRetryDelay:
+
+  @pytest.mark.parametrize('attempts,expected', [
+    (1, sched.FAST_RETRY_DELAY),
+    (2, sched.FAST_RETRY_DELAY),
+    (3, sched.FAST_RETRY_DELAY),
+    (4, sched.SLOW_RETRY_DELAY),
+    (9, sched.SLOW_RETRY_DELAY),
+    (10, None),
+    (11, None),
+  ])
+  def test_ladder_shape(self, attempts, expected):
+    assert sched.next_retry_delay(attempts) == expected
+
+  def test_ladder_is_ten_attempts_over_six_hours(self):
+    assert sched.MAX_ATTEMPTS_PER_OCCURRENCE == 10
+    total = (sched.FAST_RETRIES * sched.FAST_RETRY_DELAY + sched.SLOW_RETRIES * sched.SLOW_RETRY_DELAY)
+    assert total == datetime.timedelta(hours=6, minutes=30)
+
+
+class TestSummaryWindowHours:
+
+  def test_default_is_24h(self):
+    assert sched.summary_window_hours({}) == 24
+
+  def test_explicit_window_used(self):
+    assert sched.summary_window_hours({'timeframe_hours': 6}) == 6
+
+  def test_numeric_string_accepted(self):
+    assert sched.summary_window_hours({'timeframe_hours': '12'}) == 12
+
+  def test_garbage_falls_back_to_default(self):
+    assert sched.summary_window_hours({'timeframe_hours': 'yesterday'}) == 24
+
+  def test_clamped_to_one_hour_minimum(self):
+    assert sched.summary_window_hours({'timeframe_hours': 0}) == 1
+
+  def test_clamped_to_one_week(self):
+    assert sched.summary_window_hours({'timeframe_hours': 100000}) == 168
+
+
+class TestRecordTaskFailure:
+
+  def test_transient_failure_schedules_a_fast_retry(self, retry_db_path):
+    _add_task(retry_db_path, cron='0 22 * * *')
+    sched.record_task_failure(retry_db_path, 't1', INCIDENT_UTC, TransientError('Temporary failure in name resolution'),
+                              SGT)
+    execution_time, status, retry_count, last_error = _read_task(retry_db_path, 't1')
+    assert status == 'pending'
+    assert execution_time == (INCIDENT_UTC + sched.FAST_RETRY_DELAY).isoformat()
+    assert retry_count == 1
+    assert 'Temporary failure in name resolution' in last_error
+
+  @pytest.mark.parametrize('attempts,expected_delay', [
+    (0, sched.FAST_RETRY_DELAY),
+    (1, sched.FAST_RETRY_DELAY),
+    (2, sched.FAST_RETRY_DELAY),
+    (3, sched.SLOW_RETRY_DELAY),
+    (5, sched.SLOW_RETRY_DELAY),
+    (8, sched.SLOW_RETRY_DELAY),
+  ])
+  def test_retry_delays_follow_the_ladder(self, retry_db_path, attempts, expected_delay):
+    _add_task(retry_db_path, cron='0 22 * * *')
+    _set_attempts(retry_db_path, 't1', attempts)
+    sched.record_task_failure(retry_db_path, 't1', INCIDENT_UTC, TransientError('blip'), SGT)
+    execution_time, status, retry_count, _ = _read_task(retry_db_path, 't1')
+    assert status == 'pending'
+    assert retry_count == attempts + 1
+    assert execution_time == (INCIDENT_UTC + expected_delay).isoformat()
+
+  def test_exhausted_ladder_moves_to_next_cron_fire(self, retry_db_path):
+    _add_task(retry_db_path, cron='0 22 * * *')
+    _set_attempts(retry_db_path, 't1', 9)
+    sched.record_task_failure(retry_db_path, 't1', INCIDENT_UTC, TransientError('blip'), SGT)
+    execution_time, status, retry_count, _ = _read_task(retry_db_path, 't1')
+    assert status == 'pending'
+    assert execution_time == NEXT_DAILY_FIRE
+    assert retry_count == 0
+
+  def test_recurring_task_never_becomes_failed(self, retry_db_path):
+    """The regression for the 10PM Expat Dads reminder that stopped forever."""
+    _add_task(retry_db_path, cron='0 22 * * *')
+    for _ in range(sched.MAX_ATTEMPTS_PER_OCCURRENCE + 3):
+      sched.record_task_failure(retry_db_path, 't1', INCIDENT_UTC, TransientError('blip'), SGT)
+      assert _read_task(retry_db_path, 't1')[1] == 'pending'
+
+  def test_one_time_task_retries_before_failing(self, retry_db_path):
+    _add_task(retry_db_path)
+    for attempts in range(9):
+      sched.record_task_failure(retry_db_path, 't1', INCIDENT_UTC, TransientError('blip'), SGT)
+      _, status, retry_count, _ = _read_task(retry_db_path, 't1')
+      assert status == 'pending'
+      assert retry_count == attempts + 1
+    sched.record_task_failure(retry_db_path, 't1', INCIDENT_UTC, TransientError('blip'), SGT)
+    _, status, retry_count, last_error = _read_task(retry_db_path, 't1')
+    assert status == 'failed'
+    assert retry_count == 10
+    assert 'TransientError' in last_error
+
+  def test_fast_cron_skips_a_colliding_retry(self, retry_db_path):
+    _add_task(retry_db_path, cron='* * * * *')
+    sched.record_task_failure(retry_db_path, 't1', INCIDENT_UTC, TransientError('blip'), SGT)
+    execution_time, status, retry_count, _ = _read_task(retry_db_path, 't1')
+    assert status == 'pending'
+    assert retry_count == 0
+    # 10PM + 10min would overshoot the next minute fire, so the schedule takes over.
+    assert execution_time == '2026-10-10T14:01:00+00:00'
+
+  def test_fatal_error_skips_the_ladder_for_a_recurring_task(self, retry_db_path):
+    _add_task(retry_db_path, cron='0 22 * * *')
+    sched.record_task_failure(retry_db_path, 't1', INCIDENT_UTC, json.JSONDecodeError('x', '{bad', 0), SGT)
+    execution_time, status, retry_count, _ = _read_task(retry_db_path, 't1')
+    assert status == 'pending'
+    assert execution_time == NEXT_DAILY_FIRE
+    assert retry_count == 0
+
+  def test_fatal_error_fails_a_one_time_task_immediately(self, retry_db_path):
+    _add_task(retry_db_path)
+    sched.record_task_failure(retry_db_path, 't1', INCIDENT_UTC, KeyError("missing 'group'"), SGT)
+    _, status, retry_count, _ = _read_task(retry_db_path, 't1')
+    assert status == 'failed'
+    assert retry_count == 1
+
+  def test_exhausted_ladder_without_a_usable_cron_fails(self, retry_db_path):
+    """A broken cron cannot be rescheduled, so it must not spin every 30s forever."""
+    _add_task(retry_db_path, cron='not a cron')
+    sched.record_task_failure(retry_db_path, 't1', INCIDENT_UTC, TransientError('blip'), SGT)
+    assert _read_task(retry_db_path, 't1')[1] == 'pending'  # the ladder still applies
+    _set_attempts(retry_db_path, 't1', 9)
+    sched.record_task_failure(retry_db_path, 't1', INCIDENT_UTC, TransientError('blip'), SGT)
+    _, status, _, last_error = _read_task(retry_db_path, 't1')
+    assert status == 'failed'
+    assert 'TransientError' in last_error
+
+  def test_missing_row_does_not_raise(self, retry_db_path):
+    sched.record_task_failure(retry_db_path, 'ghost', INCIDENT_UTC, TransientError('blip'), SGT)
+
+
+class TestRecordTaskSuccess:
+
+  def test_recurring_task_advances_and_clears_retry_state(self, retry_db_path):
+    _add_task(retry_db_path, cron='0 22 * * *')
+    _set_attempts(retry_db_path, 't1', 4)
+    sched.record_task_success(retry_db_path, 't1', INCIDENT_UTC, SGT)
+    execution_time, status, retry_count, last_error = _read_task(retry_db_path, 't1')
+    assert execution_time == NEXT_DAILY_FIRE
+    assert status == 'pending'
+    assert retry_count == 0
+    assert last_error is None
+
+  def test_one_time_task_completes(self, retry_db_path):
+    _add_task(retry_db_path)
+    sched.record_task_success(retry_db_path, 't1', INCIDENT_UTC, SGT)
+    _, status, retry_count, _ = _read_task(retry_db_path, 't1')
+    assert status == 'completed'
+    assert retry_count == 0
+
+  def test_unusable_cron_fails_with_guidance(self, retry_db_path):
+    _add_task(retry_db_path, cron='still not a cron')
+    sched.record_task_success(retry_db_path, 't1', INCIDENT_UTC, SGT)
+    _, status, _, last_error = _read_task(retry_db_path, 't1')
+    assert status == 'failed'
+    assert 're-create' in last_error
+
+  def test_missing_row_does_not_raise(self, retry_db_path):
+    sched.record_task_success(retry_db_path, 'ghost', INCIDENT_UTC, SGT)
+
+
+class TestListScheduledTasksWithFailures:
+
+  def test_failed_tasks_are_reported(self, retry_db_path):
+    _add_task(retry_db_path, task_id='dead1')  # one-time + fatal error -> terminal
+    sched.record_task_failure(retry_db_path, 'dead1', INCIDENT_UTC, KeyError('no group'), SGT)
+    _add_task(retry_db_path, task_id='live1', cron='0 7 * * *')
+    result = sched.handle_list_scheduled_tasks(retry_db_path)
+    assert 'live1' in result
+    assert 'Failed tasks' in result
+    assert 'dead1' in result
+    assert 'no group' in result
+
+  def test_recurring_task_is_not_listed_as_failed(self, retry_db_path):
+    """A recurring task with a fatal error stays pending, so it is not on the dead list."""
+    _add_task(retry_db_path, task_id='daily1', cron='0 22 * * *')
+    sched.record_task_failure(retry_db_path, 'daily1', INCIDENT_UTC, KeyError('no group'), SGT)
+    result = sched.handle_list_scheduled_tasks(retry_db_path)
+    assert 'daily1' in result
+    assert 'Failed tasks' not in result
+
+  def test_missing_retry_columns_are_tolerated(self, sched_db_path):
+    """A DB that predates the migration still lists pending tasks."""
+    _add_task(sched_db_path, task_id='old1')
+    result = sched.handle_list_scheduled_tasks(sched_db_path)
+    assert 'old1' in result

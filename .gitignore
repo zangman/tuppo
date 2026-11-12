@@ -14,5 +14,6 @@ config.json
 pi-session*.html
 tuppo.log
 whatsapp.db-journal
+whatsapp.db*
 llama.log
 whatsapp_server/media/
