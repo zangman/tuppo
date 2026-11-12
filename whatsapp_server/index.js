@@ -182,6 +182,9 @@ client.on('qr', (qr) => {
 // Client ready
 client.on('ready', () => {
     console.log('WhatsApp Client is ready and authenticated!');
+    // Wait for WA Web to finish initializing before the first sync — running
+    // at 'ready' races the bridge init and fails with 'r'.
+    setTimeout(syncContactNames, 120000);
 });
 
 // Look up a chat's display name from the contacts table. Used as a fallback
@@ -198,6 +201,70 @@ function getContactName(chatId) {
             }
         });
     });
+}
+
+// Persist a known display name into the contacts table. Placeholder names
+// ('Unknown Chat') are rejected so they can never create or overwrite a
+// contact row — otherwise the getContactName() fallback above would return
+// 'Unknown Chat' forever for that chat, and name → ID searches (which read
+// this table) would never match it.
+function upsertContactName(chatId, name) {
+    if (!chatId || !name || name === 'Unknown Chat') return;
+    const stmt = db.prepare(`INSERT INTO contacts (chat_id, display_name, last_seen)
+        VALUES (?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(chat_id) DO UPDATE SET display_name = excluded.display_name, last_seen = CURRENT_TIMESTAMP`);
+    stmt.run(chatId, name);
+    stmt.finalize();
+}
+
+// Bulk-enrich the contacts table from what WA Web already holds in memory:
+// the chat list (groups, channels, active private chats) and the phone's
+// synced contact directory. Both are pure in-memory reads — no requests are
+// made to WhatsApp's servers, so this cannot trigger rate limits. (Note:
+// client.getChats() is NOT purely in-memory — it refreshes group metadata
+// server-side for every group — so we read the collection directly.)
+// Scheduled from the 'ready' handler: once, at +120s.
+let syncingContacts = false;
+
+async function syncContactNames() {
+    if (syncingContacts) return;
+    syncingContacts = true;
+    let chatCount = 0;
+    let contactCount = 0;
+    try {
+        // Read titles straight from the in-memory chat collection. The chat
+        // list may still be loading on the run; chats that appear later get
+        // named by the per-message path instead.
+        const chats = await client.pupPage.evaluate(() => {
+            const chats = window.require('WAWebCollections').Chat.getModelsArray();
+            return chats.map((c) => ({
+                id: c && c.id && c.id._serialized ? c.id._serialized : null,
+                name: c && c.formattedTitle ? c.formattedTitle : null,
+            }));
+        });
+        for (const c of chats) {
+            if (c.id && c.name) {
+                upsertContactName(c.id, c.name);
+                chatCount++;
+            }
+        }
+    } catch (e) {
+        console.error(`syncContactNames: chat read failed: ${e.message || e}`);
+    }
+    try {
+        const contacts = await client.getContacts();
+        for (const c of contacts) {
+            const name = c && (c.name || c.pushname);
+            if (c && c.id && name) {
+                upsertContactName(c.id._serialized, name);
+                contactCount++;
+            }
+        }
+    } catch (e) {
+        console.error(`syncContactNames: getContacts failed: ${e.message || e}`);
+    }
+    syncingContacts = false;
+    console.log(`Contact sync complete: ${chatCount} chats, ${contactCount} contacts`);
 }
 
 // Media attachments are saved here (a 'media' folder next to this file)
@@ -311,6 +378,26 @@ client.on('message_create', async (msg) => {
 
         const groupId = chat && chat.id ? chat.id._serialized : chatId;
         let groupName = chat && chat.name ? chat.name : null;
+
+        // For individual chats, the Contact collection is a more reliable
+        // name source than the Chat store: it works when msg.getChat() fails
+        // ('r' error) and upgrades phone-number titles to saved display
+        // names. Pure in-memory lookup; only runs on the failure path.
+        const isIndividual = /@(c\.us|lid)$/.test(chatId);
+        const looksLikePhone = (s) => /^\+?[\d\s().-]{7,}$/.test(s.trim());
+        if (!isGroup && !isStatus && isIndividual &&
+            (!groupName || looksLikePhone(groupName))) {
+            try {
+                const contact = await client.getContactById(chatId);
+                const contactName = contact && (contact.name || contact.pushname);
+                if (contactName) {
+                    groupName = contact.name ? contact.name : contactName;
+                }
+            } catch (e) {
+                console.error(`getContactById() failed for ${chatId}: ${e.message || e}`);
+            }
+        }
+
         if (!groupName) {
             groupName = await getContactName(groupId);
         }
@@ -386,12 +473,10 @@ client.on('message_create', async (msg) => {
             }
         }
 
-        // Upsert contact into contacts table for name → ID resolution
-        const contactStmt = db.prepare(`INSERT INTO contacts (chat_id, display_name, last_seen)
-            VALUES (?, ?, CURRENT_TIMESTAMP)
-            ON CONFLICT(chat_id) DO UPDATE SET display_name = excluded.display_name, last_seen = CURRENT_TIMESTAMP`);
-        contactStmt.run(messageData.group_id, messageData.group_name);
-        contactStmt.finalize();
+        // Upsert contact into contacts table for name → ID resolution.
+        // Placeholder names ('Unknown Chat') are skipped — see
+        // upsertContactName().
+        upsertContactName(messageData.group_id, messageData.group_name);
 
         const stmt = db.prepare(`INSERT OR IGNORE INTO whatsapp_messages 
             (message_id, group_id, group_name, sender, text) VALUES (?, ?, ?, ?, ?)`);
