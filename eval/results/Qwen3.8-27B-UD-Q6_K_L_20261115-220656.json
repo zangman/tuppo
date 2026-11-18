@@ -1,0 +1,318 @@
+{
+  "model": "/home/lenny/myp/models/unsloth/qwen3.8/Qwen3.8-27B-UD-Q6_K_L.gguf",
+  "model_slug": "Qwen3.8-27B-UD-Q6_K_L",
+  "endpoint": "http://localhost:8080",
+  "ran_at": "2026-11-15T22:06:56",
+  "repeat": 1,
+  "live_web": false,
+  "date_context": true,
+  "metrics": {
+    "cases": 3,
+    "passed": 2,
+    "pass_rate": 0.6667,
+    "pass_rate_by_category": {
+      "calc": {
+        "passed": 0,
+        "total": 1,
+        "rate": 0.0
+      },
+      "multihop": {
+        "passed": 1,
+        "total": 1,
+        "rate": 1.0
+      },
+      "whatsapp": {
+        "passed": 1,
+        "total": 1,
+        "rate": 1.0
+      }
+    },
+    "first_call_accuracy": 1.0,
+    "arg_accuracy": 1.0,
+    "dataflow_accuracy": null,
+    "avg_tool_calls": 1.0,
+    "avg_latency_s": 1.93,
+    "p95_latency_s": 2.51,
+    "api_errors": 0,
+    "bad_json_args": 0,
+    "rbac_hits": 0,
+    "max_rounds_cases": 0
+  },
+  "cases": [
+    {
+      "id": "calc_add",
+      "category": "calc",
+      "tier": "pub",
+      "pass": false,
+      "repeat": 1,
+      "repeats": [
+        {
+          "pass": false,
+          "verdicts": [
+            "expected call 1 (calc) was never made"
+          ],
+          "first_call_ok": null,
+          "arg_checks": [
+            0,
+            0
+          ],
+          "dataflow_checks": [
+            0,
+            0
+          ],
+          "rounds": 1,
+          "latency_s": 1.46,
+          "usage": {
+            "completion_tokens": 99,
+            "prompt_tokens": 825,
+            "total_tokens": 924,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            }
+          },
+          "calls": [],
+          "final_text_preview": "45 + 27 = **72**",
+          "errors": [],
+          "max_rounds_reached": false,
+          "side_effects": {
+            "telegram_sends": 0,
+            "config_saves": 0
+          }
+        }
+      ],
+      "best": {
+        "pass": false,
+        "verdicts": [
+          "expected call 1 (calc) was never made"
+        ],
+        "first_call_ok": null,
+        "arg_checks": [
+          0,
+          0
+        ],
+        "dataflow_checks": [
+          0,
+          0
+        ],
+        "rounds": 1,
+        "latency_s": 1.46,
+        "usage": {
+          "completion_tokens": 99,
+          "prompt_tokens": 825,
+          "total_tokens": 924,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "calls": [],
+        "final_text_preview": "45 + 27 = **72**",
+        "errors": [],
+        "max_rounds_reached": false,
+        "side_effects": {
+          "telegram_sends": 0,
+          "config_saves": 0
+        }
+      }
+    },
+    {
+      "id": "wa_pending_count",
+      "category": "whatsapp",
+      "tier": "tg",
+      "pass": true,
+      "repeat": 1,
+      "repeats": [
+        {
+          "pass": true,
+          "verdicts": [],
+          "first_call_ok": true,
+          "arg_checks": [
+            0,
+            0
+          ],
+          "dataflow_checks": [
+            0,
+            0
+          ],
+          "rounds": 2,
+          "latency_s": 2.51,
+          "usage": {
+            "completion_tokens": 44,
+            "prompt_tokens": 4878,
+            "total_tokens": 4922,
+            "prompt_tokens_details": {
+              "cached_tokens": 4854
+            }
+          },
+          "calls": [
+            {
+              "round": 1,
+              "tool": "count_pending_messages",
+              "args": {},
+              "args_ok": true,
+              "rbac_blocked": false,
+              "result_preview": "You have 3 pending message(s)."
+            }
+          ],
+          "final_text_preview": "You have 3 pending messages. Want me to show them?",
+          "errors": [],
+          "max_rounds_reached": false,
+          "side_effects": {
+            "telegram_sends": 0,
+            "config_saves": 0
+          }
+        }
+      ],
+      "best": {
+        "pass": true,
+        "verdicts": [],
+        "first_call_ok": true,
+        "arg_checks": [
+          0,
+          0
+        ],
+        "dataflow_checks": [
+          0,
+          0
+        ],
+        "rounds": 2,
+        "latency_s": 2.51,
+        "usage": {
+          "completion_tokens": 44,
+          "prompt_tokens": 4878,
+          "total_tokens": 4922,
+          "prompt_tokens_details": {
+            "cached_tokens": 4854
+          }
+        },
+        "calls": [
+          {
+            "round": 1,
+            "tool": "count_pending_messages",
+            "args": {},
+            "args_ok": true,
+            "rbac_blocked": false,
+            "result_preview": "You have 3 pending message(s)."
+          }
+        ],
+        "final_text_preview": "You have 3 pending messages. Want me to show them?",
+        "errors": [],
+        "max_rounds_reached": false,
+        "side_effects": {
+          "telegram_sends": 0,
+          "config_saves": 0
+        }
+      }
+    },
+    {
+      "id": "mh_pending_to_doc",
+      "category": "multihop",
+      "tier": "tg",
+      "pass": true,
+      "repeat": 1,
+      "repeats": [
+        {
+          "pass": true,
+          "verdicts": [],
+          "first_call_ok": true,
+          "arg_checks": [
+            2,
+            2
+          ],
+          "dataflow_checks": [
+            0,
+            0
+          ],
+          "rounds": 3,
+          "latency_s": 1.81,
+          "usage": {
+            "completion_tokens": 49,
+            "prompt_tokens": 5060,
+            "total_tokens": 5109,
+            "prompt_tokens_details": {
+              "cached_tokens": 5016
+            }
+          },
+          "calls": [
+            {
+              "round": 1,
+              "tool": "count_pending_messages",
+              "args": {},
+              "args_ok": true,
+              "rbac_blocked": false,
+              "result_preview": "You have 3 pending message(s)."
+            },
+            {
+              "round": 2,
+              "tool": "create_drive_doc",
+              "args": {
+                "title": "Pending Log",
+                "content": "Pending Message Log\nDate: 2026-11-15 22:06 SGT\nPending messages: 3"
+              },
+              "args_ok": true,
+              "rbac_blocked": false,
+              "result_preview": "Google Doc 'Pending Log' created in My Drive. Link: https://docs.google.com/document/d/doc_stub_0001/edit"
+            }
+          ],
+          "final_text_preview": "You have **3 pending messages**. I've saved the count in a new Drive doc: [Pending Log](https://docs.google.com/document/d/doc_stub_0001/edit)",
+          "errors": [],
+          "max_rounds_reached": false,
+          "side_effects": {
+            "telegram_sends": 0,
+            "config_saves": 0
+          }
+        }
+      ],
+      "best": {
+        "pass": true,
+        "verdicts": [],
+        "first_call_ok": true,
+        "arg_checks": [
+          2,
+          2
+        ],
+        "dataflow_checks": [
+          0,
+          0
+        ],
+        "rounds": 3,
+        "latency_s": 1.81,
+        "usage": {
+          "completion_tokens": 49,
+          "prompt_tokens": 5060,
+          "total_tokens": 5109,
+          "prompt_tokens_details": {
+            "cached_tokens": 5016
+          }
+        },
+        "calls": [
+          {
+            "round": 1,
+            "tool": "count_pending_messages",
+            "args": {},
+            "args_ok": true,
+            "rbac_blocked": false,
+            "result_preview": "You have 3 pending message(s)."
+          },
+          {
+            "round": 2,
+            "tool": "create_drive_doc",
+            "args": {
+              "title": "Pending Log",
+              "content": "Pending Message Log\nDate: 2026-11-15 22:06 SGT\nPending messages: 3"
+            },
+            "args_ok": true,
+            "rbac_blocked": false,
+            "result_preview": "Google Doc 'Pending Log' created in My Drive. Link: https://docs.google.com/document/d/doc_stub_0001/edit"
+          }
+        ],
+        "final_text_preview": "You have **3 pending messages**. I've saved the count in a new Drive doc: [Pending Log](https://docs.google.com/document/d/doc_stub_0001/edit)",
+        "errors": [],
+        "max_rounds_reached": false,
+        "side_effects": {
+          "telegram_sends": 0,
+          "config_saves": 0
+        }
+      }
+    }
+  ]
+}

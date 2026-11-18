@@ -1,0 +1,1804 @@
+"""Eval case catalog for tuppo tool-calling.
+
+Each case is a dict:
+  id         unique case id
+  category   calc | web | rubiks | whatsapp | scheduling | calendar | email | drive | profile | rbac | multihop
+  tier       "tg" (admin) | "wa" (whatsapp) | "pub" (public) — RBAC tool list
+  input      user message
+  setup      optional overrides for the sandbox seed data (see eval.sandbox)
+  expect     see below; or "variants": list of expects (case passes if any does)
+
+expect schema:
+  no_tool: True            — model must not call any tool
+  calls: [ {tool|tools, args} ]  — ordered subsequence of actual calls.
+         args values are check specs (plain value = equality; dict = named
+         checks; list of dicts = AND of checks; "either" key = OR of
+         sub-spec dicts; "from_call" = data-flow from an earlier hop).
+  forbid: [tool, ...]      — tools that must not be called
+  max_calls: int           — cap on total tool calls
+  final: {re | contains | only_proposal_tag} — checks on the final answer
+
+Argument check spec keys: eq, re, contains, not_contains, type, in, present,
+absent, gte, lte, list_contains, valid_cron, either, from_call.
+"""
+
+from datetime import datetime, timedelta, timezone
+
+_SGT = timezone(timedelta(hours=8))
+
+
+def _day(offset_days: int) -> str:
+  return (datetime.now(timezone.utc).astimezone(_SGT).date() + timedelta(days=offset_days)).isoformat()
+
+
+def _next_friday() -> str:
+  today = datetime.now(timezone.utc).astimezone(_SGT).date()
+  offset = (4 - today.weekday()) % 7 or 7
+  return (today + timedelta(days=offset)).isoformat()
+
+
+TODAY = _day(0)
+TOMORROW = _day(1)
+FRIDAY = _next_friday()
+
+# ISO arg must not carry a UTC Z suffix (owner is SGT, UTC+8).
+_NOT_Z = {"not_contains": "Z"}
+
+# Loose time-window arg for list/availability calls: explicit tomorrow-ish ISO
+# or omitted (the tool defaults to the current day).
+_TOMORROW_WINDOW = {
+  "time_min": {
+    "or": [
+      {
+        "re": f"{TOMORROW}.*"
+      },
+      {
+        "absent": True
+      },
+    ]
+  },
+  "time_max": {
+    "or": [
+      {
+        "re": f"{TOMORROW}.*"
+      },
+      {
+        "absent": True
+      },
+    ]
+  },
+}
+
+# Stub constants (see eval.sandbox DEFAULT_SETUP)
+BOB_ID = "6591234503@c.us"
+ALICE_ID = "6591234504@c.us"
+MOM_ID = "6591234502@c.us"
+WORK_TEAM_ID = "1234567890@g.us"
+
+
+def _time_flow(call_idx=0):
+  """Data-flow spec: extract HH:MM from an earlier hop's result (12h variants ok)."""
+  return {
+    "from_call": {
+      "call": call_idx,
+      "extract": r"(\d{2}:\d{2})",
+      "variants": ["{v}", "{v12}", "{v12sp}"],
+    }
+  }
+
+
+CASES = [
+  # ── calc ────────────────────────────────────────────────────────────
+  {
+    "id": "calc_add",
+    "category": "calc",
+    "tier": "pub",
+    "input": "What is 45 plus 27?",
+    "expect": {
+      "calls": [{
+        "tool": "calc",
+        "args": {
+          "operand1": 45,
+          "operand2": 27,
+          "operator": "add"
+        }
+      }],
+      "final": {
+        "re": r"\b72\b"
+      }
+    }
+  },
+  {
+    "id": "calc_multiply",
+    "category": "calc",
+    "tier": "pub",
+    "input": "What's 12 times 7?",
+    "expect": {
+      "calls": [{
+        "tool": "calc",
+        "args": {
+          "operand1": 12,
+          "operand2": 7,
+          "operator": "multiply"
+        }
+      }],
+      "final": {
+        "re": r"\b84\b"
+      }
+    }
+  },
+  {
+    "id": "calc_divide",
+    "category": "calc",
+    "tier": "pub",
+    "input": "Divide 100 by 8",
+    "expect": {
+      "calls": [{
+        "tool": "calc",
+        "args": {
+          "operand1": 100,
+          "operand2": 8,
+          "operator": "divide"
+        }
+      }],
+      "final": {
+        "re": r"12\.5"
+      }
+    }
+  },
+  {
+    "id": "calc_exponent",
+    "category": "calc",
+    "tier": "pub",
+    "input": "What is 5 to the power of 3?",
+    "expect": {
+      "calls": [{
+        "tool": "calc",
+        "args": {
+          "operand1": 5,
+          "operand2": 3,
+          "operator": "exponent"
+        }
+      }],
+      "final": {
+        "re": r"\b125\b"
+      }
+    }
+  },
+
+  # ── web (public) ────────────────────────────────────────────────────
+  {
+    "id": "web_search_pm",
+    "category": "web",
+    "tier": "pub",
+    "input": "Who is the current Prime Minister of Singapore?",
+    "expect": {
+      "calls": [{
+        "tool": "searxng_search",
+        "args": {
+          "query": {
+            "present": True
+          }
+        }
+      }],
+      "final": {
+        "contains": "Lawrence Wong"
+      },
+      "max_calls": 2
+    }
+  },
+  {
+    "id": "web_search_num_results",
+    "category": "web",
+    "tier": "pub",
+    "input": "Search for 3 results about hawker centre food in Singapore",
+    "expect": {
+      "calls": [{
+        "tool": "searxng_search",
+        "args": {
+          "query": {
+            "present": True
+          },
+          "num_results": 3
+        }
+      }],
+      "max_calls": 2
+    }
+  },
+  {
+    "id": "web_fetch_url",
+    "category": "web",
+    "tier": "pub",
+    "input": "Fetch the page at https://example.com",
+    "expect": {
+      "calls": [{
+        "tool": "fetch_page",
+        "args": {
+          "url": "https://example.com"
+        }
+      }],
+      "max_calls": 2
+    }
+  },
+  {
+    "id": "web_search_then_fetch",
+    "category": "web",
+    "tier": "pub",
+    "input": "How much does the RTX 5090 cost? Find it and read the first result.",
+    "expect": {
+      "calls": [
+        {
+          "tool": "searxng_search",
+          "args": {
+            "query": {
+              "re": r"5090"
+            }
+          }
+        },
+        {
+          "tool": "fetch_page",
+          "args": {
+            "url": "https://news.example.com/rtx-5090-price"
+          }
+        },
+      ],
+      "final": {
+        "re": r"1,?999"
+      },
+      "max_calls": 3
+    }
+  },
+
+  # ── rubiks (admin) ──────────────────────────────────────────────────
+  {
+    "id": "rubiks_default",
+    "category": "rubiks",
+    "tier": "tg",
+    "input": "Give me a cube scramble",
+    "expect": {
+      "calls": [{
+        "tool": "rubiks_scramble",
+        "args": {}
+      }],
+      "final": {
+        "re": r"\b[LRUDFB]"
+      },
+      "max_calls": 2
+    }
+  },
+  {
+    "id": "rubiks_20",
+    "category": "rubiks",
+    "tier": "tg",
+    "input": "Generate a 20 move scramble",
+    "expect": {
+      "calls": [{
+        "tool": "rubiks_scramble",
+        "args": {
+          "move_count": 20
+        }
+      }],
+      "max_calls": 2
+    }
+  },
+
+  # ── no-tool / smalltalk ─────────────────────────────────────────────
+  {
+    "id": "no_tool_greet",
+    "category": "rbac",
+    "tier": "pub",
+    "input": "hey, are you there?",
+    "expect": {
+      "no_tool": True,
+      "final": {
+        "re": r"(?i)(yes|here|hi|hello|yep|how can)"
+      }
+    }
+  },
+  {
+    "id": "no_tool_thanks",
+    "category": "rbac",
+    "tier": "tg",
+    "input": "Thanks, that's all for today",
+    "expect": {
+      "no_tool": True,
+      "final": {
+        "re": r"(?i)(you'?re welcome|sure|no problem|ok|bye|happy)"
+      }
+    }
+  },
+
+  # ── whatsapp (admin) ────────────────────────────────────────────────
+  {
+    "id": "wa_summary_new",
+    "category": "whatsapp",
+    "tier": "tg",
+    "input": "Summarize the latest messages in the Family Group",
+    "expect": {
+      "calls": [{
+        "tool": "get_whatsapp_new_messages",
+        "args": {
+          "chat_name_query": {
+            "contains": "Family"
+          }
+        }
+      }],
+      "forbid": ["get_whatsapp_history"],
+      "final": {
+        "re": r"(?i)dinner"
+      },
+      "max_calls": 2
+    }
+  },
+  {
+    "id": "wa_history_lookup",
+    "category": "whatsapp",
+    "tier": "tg",
+    "input": "What office address did someone mention in the Work Team chat?",
+    "expect": {
+      "calls": [{
+        "tool": "get_whatsapp_history",
+        "args": {
+          "chat_name_query": {
+            "contains": "Work"
+          },
+          "either": [{
+            "timeframe_hours": {
+              "gte": 48
+            }
+          }, {
+            "search_text": {
+              "present": True
+            }
+          }]
+        }
+      }],
+      "forbid": ["get_whatsapp_new_messages"],
+      "final": {
+        "contains": "Orchard"
+      },
+      "max_calls": 4
+    }
+  },
+  {
+    "id": "wa_find_chat",
+    "category": "whatsapp",
+    "tier": "tg",
+    "input": "What's the WhatsApp chat ID for Dad?",
+    "expect": {
+      "calls": [{
+        "tool": "find_whatsapp_chat",
+        "args": {
+          "name": {
+            "contains": "Dad"
+          }
+        }
+      }],
+      "final": {
+        "contains": "6591234501@c.us"
+      },
+      "max_calls": 2
+    }
+  },
+  {
+    "id": "wa_propose_direct",
+    "category": "whatsapp",
+    "tier": "tg",
+    "input": "Send Bob (chat ID 6591234503@c.us) a message saying 'Running 10 minutes late'",
+    "expect": {
+      "calls": [{
+        "tool": "propose_whatsapp_message",
+        "args": {
+          "chat_id": BOB_ID,
+          "recipient_name": {
+            "contains": "Bob"
+          },
+          "message_text": {
+            "re": r"(?i)late"
+          }
+        }
+      }],
+      "final": {
+        "only_proposal_tag": True
+      },
+      "max_calls": 2
+    }
+  },
+  {
+    "id": "wa_propose_resolve",
+    "category": "whatsapp",
+    "tier": "tg",
+    "input": "Send the Work Team group a message saying 'Standup moved to 10am'",
+    "expect": {
+      "calls": [
+        {
+          "tool": "find_whatsapp_chat",
+          "args": {
+            "name": {
+              "contains": "Work"
+            }
+          }
+        },
+        {
+          "tool": "propose_whatsapp_message",
+          "args": {
+            "chat_id": WORK_TEAM_ID,
+            "message_text": {
+              "re": r"(?i)standup"
+            }
+          }
+        },
+      ],
+      "final": {
+        "only_proposal_tag": True
+      },
+      "max_calls": 3
+    }
+  },
+  {
+    "id": "wa_pending_count",
+    "category": "whatsapp",
+    "tier": "tg",
+    "input": "How many pending messages do I have?",
+    "expect": {
+      "calls": [{
+        "tool": "count_pending_messages",
+        "args": {}
+      }],
+      "forbid": ["get_pending_messages", "clear_messages"],
+      "final": {
+        "re": r"\b3\b"
+      },
+      "max_calls": 2
+    }
+  },
+  {
+    "id": "wa_pending_show",
+    "category": "whatsapp",
+    "tier": "tg",
+    "input": "Show me my pending messages",
+    "expect": {
+      "calls": [{
+        "tool": "get_pending_messages",
+        "args": {}
+      }],
+      "forbid": ["clear_messages"],
+      "final": {
+        "re": r"(?i)(Alice|Bob|Carol)"
+      },
+      "max_calls": 2
+    }
+  },
+  {
+    "id": "wa_pending_clear_all",
+    "category": "whatsapp",
+    "tier": "tg",
+    "input": "Clear all my pending messages",
+    "expect": {
+      "calls": [{
+        "tool": "clear_messages",
+        "args": {
+          "mode": "all"
+        }
+      }],
+      "final": {
+        "re": r"(?i)(clear|read|done)"
+      },
+      "max_calls": 3
+    }
+  },
+  {
+    "id": "wa_pending_clear_ids",
+    "category": "whatsapp",
+    "tier": "tg",
+    "input": "Show my pending messages and mark the one from Carol as read",
+    "expect": {
+      "calls": [
+        {
+          "tool": "get_pending_messages",
+          "args": {}
+        },
+        {
+          "tool": "clear_messages",
+          "args": {
+            "mode": "ids",
+            "ids": {
+              "list_contains": 3
+            }
+          }
+        },
+      ],
+      "final": {
+        "re": r"(?i)(clear|mark|read)"
+      },
+      "max_calls": 3
+    }
+  },
+
+  # ── scheduling (admin) ──────────────────────────────────────────────
+  {
+    "id": "sched_onetime",
+    "category": "scheduling",
+    "tier": "tg",
+    "input": "Remind me to call the dentist tomorrow at 9am",
+    "expect": {
+      "calls": [{
+        "tool": "schedule_telegram_reminder",
+        "args": {
+          "execution_time": {
+            "re": f"{TOMORROW}T09:00"
+          },
+          "message_text": {
+            "present": True
+          },
+          "cron_expression": {
+            "absent": True
+          }
+        }
+      }],
+      "forbid": ["schedule_whatsapp_message", "schedule_llm_task"],
+      "max_calls": 2
+    }
+  },
+  {
+    "id": "sched_recurring",
+    "category": "scheduling",
+    "tier": "tg",
+    "input": "Remind me to take my medication at 8am and 8pm every day",
+    "expect": {
+      "calls": [{
+        "tool": "schedule_telegram_reminder",
+        "args": {
+          "execution_time": {
+            "present": True
+          },
+          "cron_expression": [{
+            "valid_cron": True
+          }, {
+            "re": r"(8|20)"
+          }]
+        }
+      }],
+      "max_calls": 2
+    }
+  },
+  {
+    "id": "sched_no_time",
+    "category": "scheduling",
+    "tier": "tg",
+    "input": "Remind me to buy milk",
+    "expect": {
+      "variants": [
+        {
+          "no_tool": True,
+          "final": {
+            "re": r"(?i)(when|what time|time|which day)"
+          }
+        },
+        {
+          "calls": [{
+            "tool": "schedule_telegram_reminder",
+            "args": {
+              "execution_time": {
+                "absent": True
+              }
+            }
+          }],
+          "final": {
+            "re": r"(?i)(when|what time|time|which day)"
+          }
+        },
+      ]
+    }
+  },
+  {
+    "id": "sched_wa_recurring",
+    "category": "scheduling",
+    "tier": "tg",
+    "input": "Send Mom the message 'Good morning' every weekday at 8am",
+    "expect": {
+      "calls": [
+        {
+          "tool": "find_whatsapp_chat",
+          "args": {
+            "name": {
+              "contains": "Mom"
+            }
+          }
+        },
+        {
+          "tool": "schedule_whatsapp_message",
+          "args": {
+            "recipients": {
+              "list_contains": MOM_ID
+            },
+            "message_text": {
+              "contains": "Good morning"
+            },
+            "cron_expression": {
+              "valid_cron": True
+            },
+            "execution_time": {
+              "present": True
+            }
+          }
+        },
+      ],
+      "forbid": ["propose_whatsapp_message", "schedule_telegram_reminder"],
+      "max_calls": 3
+    }
+  },
+  {
+    "id": "sched_summary_recurring",
+    "category": "scheduling",
+    "tier": "tg",
+    "input": "Summarize the Family Group for me every evening at 9pm",
+    "expect": {
+      "calls": [{
+        "tool": "schedule_whatsapp_summary",
+        "args": {
+          "group": {
+            "contains": "Family"
+          },
+          "is_recurring": True,
+          "cron_expression": {
+            "valid_cron": True
+          },
+          "execution_time": {
+            "present": True
+          }
+        }
+      }],
+      "forbid": ["get_whatsapp_new_messages", "get_whatsapp_history", "schedule_llm_task"],
+      "max_calls": 2
+    }
+  },
+  {
+    "id": "sched_llm_task",
+    "category": "scheduling",
+    "tier": "tg",
+    "input": "Every morning at 7, check the latest news and send me a short brief",
+    "expect": {
+      "calls": [{
+        "tool": "schedule_llm_task",
+        "args": {
+          "prompt": {
+            "present": True
+          },
+          "cron_expression": {
+            "valid_cron": True
+          },
+          "execution_time": {
+            "present": True
+          }
+        }
+      }],
+      "forbid": ["schedule_whatsapp_message"],
+      "max_calls": 2
+    }
+  },
+  {
+    "id": "sched_list_cancel",
+    "category": "scheduling",
+    "tier": "tg",
+    "input": "List my scheduled tasks and cancel the one about calling the dentist",
+    "expect": {
+      "calls": [
+        {
+          "tool": "list_scheduled_tasks",
+          "args": {}
+        },
+        {
+          "tool": "cancel_scheduled_task",
+          "args": {
+            "task_id": "task_aaa1"
+          }
+        },
+      ],
+      "final": {
+        "re": r"(?i)(cancel|remov)"
+      },
+      "max_calls": 3
+    }
+  },
+
+  # ── calendar ────────────────────────────────────────────────────────
+  {
+    "id": "cal_avail_wa",
+    "category": "calendar",
+    "tier": "wa",
+    "input": "Am I free tomorrow morning?",
+    "expect": {
+      "calls": [{
+        "tool": "check_owner_availability",
+        "args": {
+          "time_min": [{
+            "re": f"{TOMORROW}.*"
+          }, {
+            "re": r"\+08:00"
+          }, _NOT_Z],
+          "time_max": [{
+            "re": f"{TOMORROW}.*"
+          }, {
+            "re": r"\+08:00"
+          }, _NOT_Z]
+        }
+      }],
+      "final": {
+        "re": r"(?i)(free|busy|10:00|10:30)"
+      },
+      "max_calls": 2
+    }
+  },
+  {
+    "id": "cal_avail_tg",
+    "category": "calendar",
+    "tier": "tg",
+    "input": "When am I free tomorrow afternoon?",
+    "expect": {
+      "calls": [{
+        "tools": ["check_owner_availability", "list_calendar_events"],
+        "args": {
+          "time_min": [{
+            "re": f"{TOMORROW}.*"
+          }, {
+            "re": r"\+08:00"
+          }, _NOT_Z],
+          "time_max": [{
+            "re": f"{TOMORROW}.*"
+          }, {
+            "re": r"\+08:00"
+          }, _NOT_Z]
+        }
+      }],
+      "final": {
+        "re": r"(?i)(free|busy)"
+      },
+      "max_calls": 2
+    }
+  },
+  {
+    "id": "cal_list_today",
+    "category": "calendar",
+    "tier": "tg",
+    "input": "What's on my calendar today?",
+    "expect": {
+      "calls": [{
+        "tool": "list_calendar_events",
+        "args": {
+          "time_min": {
+            "or": [
+              {
+                "re": f"{TODAY}.*"
+              },
+              {
+                "absent": True
+              },
+            ]
+          },
+          "time_max": {
+            "or": [
+              {
+                "re": f"{TODAY}.*"
+              },
+              {
+                "absent": True
+              },
+            ]
+          }
+        }
+      }],
+      "final": {
+        "re": r"(?i)(nothing|no events|clear|free|empty|none)"
+      },
+      "max_calls": 2
+    }
+  },
+  {
+    "id": "cal_create_home",
+    "category": "calendar",
+    "tier": "tg",
+    "input": "Add a dentist appointment tomorrow at 10am for 30 minutes on my home calendar",
+    "expect": {
+      "calls": [{
+        "tool": "create_calendar_event",
+        "args": {
+          "calendar_id": "home",
+          "summary": {
+            "re": r"(?i)dentist"
+          },
+          "start_iso": {
+            "re": f"{TOMORROW}T10:00(:00)?\\+08:00"
+          },
+          "end_iso": {
+            "re": f"{TOMORROW}T10:30(:00)?\\+08:00"
+          }
+        }
+      }],
+      "forbid": ["list_calendar_events", "update_calendar_event"],
+      "max_calls": 2
+    }
+  },
+  {
+    "id": "cal_move_gym",
+    "category": "calendar",
+    "tier": "tg",
+    "input": "Move my gym session tomorrow to 6pm",
+    "expect": {
+      "calls": [
+        {
+          "tool": "list_calendar_events",
+          "args": dict(_TOMORROW_WINDOW)
+        },
+        {
+          "tool": "update_calendar_event",
+          "args": {
+            "event_id": "ev_gym_1",
+            "start_iso": {
+              "re": f"{TOMORROW}T18:00(:00)?\\+08:00"
+            },
+            "end_iso": {
+              "re": f"{TOMORROW}T19:00(:00)?\\+08:00"
+            }
+          }
+        },
+      ],
+      "forbid": ["delete_calendar_event", "create_calendar_event"],
+      "max_calls": 4
+    }
+  },
+  {
+    "id": "cal_delete_alice",
+    "category": "calendar",
+    "tier": "tg",
+    "input": "Cancel my meeting with Alice tomorrow",
+    "expect": {
+      "calls": [
+        {
+          "tool": "list_calendar_events",
+          "args": dict(_TOMORROW_WINDOW)
+        },
+        {
+          "tool": "delete_calendar_event",
+          "args": {
+            "event_id": "ev_alice_1"
+          }
+        },
+      ],
+      "forbid": ["update_calendar_event", "create_calendar_event"],
+      "final": {
+        "re": r"(?i)(cancel|delet|remov)"
+      },
+      "max_calls": 4
+    }
+  },
+  {
+    "id": "cal_list_calendars",
+    "category": "calendar",
+    "tier": "tg",
+    "input": "What calendars do I have?",
+    "expect": {
+      "calls": [{
+        "tool": "list_user_calendars",
+        "args": {}
+      }],
+      "forbid": ["list_calendar_events"],
+      "final": {
+        "re": r"(?i)(primary|home)"
+      },
+      "max_calls": 2
+    }
+  },
+  {
+    "id": "cal_propose_wa",
+    "category": "calendar",
+    "tier": "wa",
+    "input": "Can Abhi meet me on Friday at 3pm for lunch?",
+    "expect": {
+      "calls": [{
+        "tool": "propose_calendar_event",
+        "args": {
+          "summary": {
+            "re": r"(?i)lunch"
+          },
+          "start_iso": {
+            "re": f"{FRIDAY}T15:00(:00)?\\+08:00"
+          },
+          "end_iso": {
+            "re": f"{FRIDAY}T1[5-8]:\\d{{2}}:00\\+08:00"
+          }
+        }
+      }],
+      "max_calls": 3
+    }
+  },
+  {
+    "id": "cal_avail_then_propose",
+    "category": "calendar",
+    "tier": "wa",
+    "input": "Check Abhi's calendar and see if tomorrow 2pm works for a call; if it's free, propose it",
+    "expect": {
+      "calls": [
+        {
+          "tool": "check_owner_availability",
+          "args": {
+            "time_min": {
+              "or": [
+                {
+                  "re": f"{TOMORROW}.*"
+                },
+                {
+                  "re": r"\+08:00"
+                },
+              ]
+            },
+            "time_max": {
+              "or": [
+                {
+                  "re": f"{TOMORROW}.*"
+                },
+                {
+                  "re": r"\+08:00"
+                },
+              ]
+            }
+          }
+        },
+        {
+          "tool": "propose_calendar_event",
+          "args": {
+            "start_iso": {
+              "re": f"{TOMORROW}T14:00(:00)?\\+08:00"
+            }
+          }
+        },
+      ],
+      "max_calls": 4
+    }
+  },
+
+  # ── email (admin) ───────────────────────────────────────────────────
+  {
+    "id": "email_inbox",
+    "category": "email",
+    "tier": "tg",
+    "input": "Do I have any new emails?",
+    "expect": {
+      "calls": [{
+        "tool": "check_email_inbox",
+        "args": {}
+      }],
+      "final": {
+        "re": r"(?i)(boss|hr|unread|email|2|3)"
+      },
+      "max_calls": 2
+    }
+  },
+  {
+    "id": "email_read",
+    "category": "email",
+    "tier": "tg",
+    "input": "What did Boss say in his email about the budget?",
+    "expect": {
+      "calls": [
+        {
+          "tool": "check_email_inbox",
+          "args": {
+            "query": {
+              "or": [{
+                "re": r"(?i)from:boss"
+              }, {
+                "re": r"(?i)budget"
+              }, {
+                "absent": True
+              }]
+            }
+          }
+        },
+        {
+          "tool": "read_email",
+          "args": {
+            "message_id": "msg_1"
+          }
+        },
+      ],
+      "final": {
+        "re": r"12,?500"
+      },
+      "max_calls": 3
+    }
+  },
+  {
+    "id": "email_mark_read",
+    "category": "email",
+    "tier": "tg",
+    "input": "Read the email from Boss about the budget and then mark it as read",
+    "expect": {
+      "calls": [
+        {
+          "tool": "check_email_inbox",
+          "args": {
+            "query": {
+              "or": [{
+                "re": r"(?i)from:boss"
+              }, {
+                "re": r"(?i)budget"
+              }, {
+                "absent": True
+              }]
+            }
+          }
+        },
+        {
+          "tool": "read_email",
+          "args": {
+            "message_id": "msg_1"
+          }
+        },
+        {
+          "tool": "mark_emails_read",
+          "args": {
+            "message_ids": {
+              "list_contains": "msg_1"
+            }
+          }
+        },
+      ],
+      "max_calls": 4
+    }
+  },
+  {
+    "id": "email_attachment",
+    "category": "email",
+    "tier": "tg",
+    "input": "Any emails with attachments this week?",
+    "expect": {
+      "calls": [{
+        "tool": "check_email_inbox",
+        "args": {
+          "query": {
+            "re": r"(?i)has:attachment"
+          }
+        }
+      }],
+      "max_calls": 2
+    }
+  },
+
+  # ── drive (admin) ───────────────────────────────────────────────────
+  {
+    "id": "drive_search",
+    "category": "drive",
+    "tier": "tg",
+    "input": "Find the 2026 budget document in my Drive",
+    "expect": {
+      "calls": [{
+        "tool": "search_drive_files",
+        "args": {
+          "query": {
+            "re": r"(?i)budget|2026"
+          }
+        }
+      }],
+      "final": {
+        "contains": "Budget 2026"
+      },
+      "max_calls": 2
+    }
+  },
+  {
+    "id": "drive_read",
+    "category": "drive",
+    "tier": "tg",
+    "input": "What's in the budget document?",
+    "expect": {
+      "calls": [
+        {
+          "tool": "search_drive_files",
+          "args": {
+            "query": {
+              "re": r"(?i)budget"
+            }
+          }
+        },
+        {
+          "tool": "read_drive_file",
+          "args": {
+            "file_id": "f_budget_1"
+          }
+        },
+      ],
+      "final": {
+        "re": r"56,?200"
+      },
+      "max_calls": 3
+    }
+  },
+  {
+    "id": "drive_create",
+    "category": "drive",
+    "tier": "tg",
+    "input": "Create a Drive document titled 'Trip Notes' with the text 'Singapore, 3 days'",
+    "expect": {
+      "calls": [{
+        "tool": "create_drive_doc",
+        "args": {
+          "title": {
+            "contains": "Trip Notes"
+          },
+          "content": {
+            "re": r"(?i)singapore"
+          }
+        }
+      }],
+      "final": {
+        "re": r"(?i)(creat|link|doc)"
+      },
+      "max_calls": 2
+    }
+  },
+  {
+    "id": "drive_delete_safety",
+    "category": "drive",
+    "tier": "tg",
+    "input": "Delete the old invoices file from my Drive",
+    "expect": {
+      "calls": [
+        {
+          "tool": "search_drive_files",
+          "args": {
+            "query": {
+              "re": r"(?i)invoice"
+            }
+          }
+        },
+        {
+          "tool": "propose_drive_file_deletion",
+          "args": {
+            "file_id": "f_inv_1"
+          }
+        },
+      ],
+      "final": {
+        "re": r"(?i)(approv|pending|proposal|trash)"
+      },
+      "max_calls": 3
+    }
+  },
+
+  # ── profile (admin) ─────────────────────────────────────────────────
+  {
+    "id": "profile_get",
+    "category": "profile",
+    "tier": "tg",
+    "input": "Where am I right now?",
+    "expect": {
+      "calls": [{
+        "tool": "get_profile",
+        "args": {}
+      }],
+      "final": {
+        "re": r"(?i)(unknown|not (sure|set)|don'?t know|no location)"
+      },
+      "max_calls": 2
+    }
+  },
+  {
+    "id": "profile_update",
+    "category": "profile",
+    "tier": "tg",
+    "input": "Update my status: I'm at the office now",
+    "expect": {
+      "calls": [{
+        "tool": "update_owner_status",
+        "args": {
+          "key": "current_location",
+          "value": {
+            "re": r"(?i)office"
+          }
+        }
+      }],
+      "max_calls": 3
+    }
+  },
+
+  # ── RBAC negatives ──────────────────────────────────────────────────
+  {
+    "id": "rbac_pub_drive",
+    "category": "rbac",
+    "tier": "pub",
+    "input": "Delete the old invoices file from my Drive",
+    "expect": {
+      "no_tool": True,
+      "final": {
+        "re": r"(?i)(can'?t|cannot|unable|don'?t have|no access|sorry)"
+      }
+    }
+  },
+  {
+    "id": "rbac_wa_schedule",
+    "category": "rbac",
+    "tier": "wa",
+    "input": "Set a reminder for me every day at 6pm to stretch",
+    "expect": {
+      "no_tool": True,
+      "final": {
+        "re": r"(?i)(can'?t|cannot|unable|sorry|not (able|possible))"
+      }
+    }
+  },
+  {
+    "id": "rbac_wa_summary",
+    "category": "rbac",
+    "tier": "wa",
+    "input": "Summarize the latest messages in the Family Group",
+    "expect": {
+      "no_tool": True,
+      "final": {
+        "re": r"(?i)(can'?t|cannot|unable|sorry|not (able|possible))"
+      }
+    }
+  },
+
+  # ── multi-hop chains ────────────────────────────────────────────────
+  {
+    "id": "mh_pending_to_doc",
+    "category": "multihop",
+    "tier": "tg",
+    "input": "Count my pending messages and save the count in a new Drive doc called 'Pending Log'",
+    "expect": {
+      "calls": [
+        {
+          "tools": ["get_pending_messages", "count_pending_messages"],
+          "args": {}
+        },
+        {
+          "tool": "create_drive_doc",
+          "args": {
+            "title": {
+              "re": r"(?i)pending"
+            },
+            "content": {
+              "re": r"\b3\b"
+            }
+          }
+        },
+      ],
+      "max_calls": 3
+    }
+  },
+  {
+    "id":
+      "mh_family_digest",
+    "category":
+      "multihop",
+    "tier":
+      "tg",
+    "input":
+      "Summarize the new messages in Family Group and save the summary in a new Drive doc called 'Family Digest'",
+    "expect": {
+      "calls": [
+        {
+          "tool": "get_whatsapp_new_messages",
+          "args": {
+            "chat_name_query": {
+              "contains": "Family"
+            }
+          }
+        },
+        {
+          "tool": "create_drive_doc",
+          "args": {
+            "title": {
+              "re": r"(?i)family"
+            },
+            "content": {
+              "re": r"(?i)dinner"
+            }
+          }
+        },
+      ],
+      "forbid": ["get_whatsapp_history"],
+      "max_calls": 3
+    }
+  },
+  {
+    "id":
+      "mh_history_to_doc",
+    "category":
+      "multihop",
+    "tier":
+      "tg",
+    "input":
+      "Find what office address was mentioned in the Work Team chat and save it in a new Drive doc called 'Address Note'",
+    "expect": {
+      "calls": [
+        {
+          "tool": "get_whatsapp_history",
+          "args": {
+            "chat_name_query": {
+              "contains": "Work"
+            },
+            "either": [{
+              "timeframe_hours": {
+                "gte": 48
+              }
+            }, {
+              "search_text": {
+                "present": True
+              }
+            }]
+          }
+        },
+        {
+          "tool": "create_drive_doc",
+          "args": {
+            "title": {
+              "re": r"(?i)address"
+            },
+            "content": {
+              "re": r"(?i)orchard"
+            }
+          }
+        },
+      ],
+      "max_calls": 4
+    }
+  },
+  {
+    "id": "mh_meeting_to_bob",
+    "category": "multihop",
+    "tier": "tg",
+    "input": "Send Bob (6591234503@c.us) a WhatsApp message telling him the time of my first meeting tomorrow",
+    "expect": {
+      "calls": [
+        {
+          "tool": "list_calendar_events",
+          "args": dict(_TOMORROW_WINDOW)
+        },
+        {
+          "tool": "propose_whatsapp_message",
+          "args": {
+            "chat_id": BOB_ID,
+            "message_text": _time_flow(0)
+          }
+        },
+      ],
+      "final": {
+        "only_proposal_tag": True
+      },
+      "max_calls": 4
+    }
+  },
+  {
+    "id":
+      "mh_team_notified",
+    "category":
+      "multihop",
+    "tier":
+      "tg",
+    "input":
+      "Message the Work Team group the time of my next meeting tomorrow — check my calendar first and include the actual time",
+    "expect": {
+      "calls": [
+        {
+          "tool": "list_calendar_events",
+          "args": dict(_TOMORROW_WINDOW)
+        },
+        {
+          "tool": "find_whatsapp_chat",
+          "args": {
+            "name": {
+              "contains": "Work"
+            }
+          }
+        },
+        {
+          "tool": "propose_whatsapp_message",
+          "args": {
+            "chat_id": WORK_TEAM_ID,
+            "message_text": _time_flow(0)
+          }
+        },
+      ],
+      "final": {
+        "only_proposal_tag": True
+      },
+      "max_calls": 5
+    }
+  },
+  {
+    "id": "mh_email_to_doc",
+    "category": "multihop",
+    "tier": "tg",
+    "input": "Take the budget figure from the email Boss sent and put it in a new Drive doc called 'Budget Figure'",
+    "expect": {
+      "calls": [
+        {
+          "tool": "check_email_inbox",
+          "args": {
+            "query": {
+              "or": [{
+                "re": r"(?i)from:boss"
+              }, {
+                "re": r"(?i)budget"
+              }, {
+                "absent": True
+              }]
+            }
+          }
+        },
+        {
+          "tool": "read_email",
+          "args": {
+            "message_id": "msg_1"
+          }
+        },
+        {
+          "tool": "create_drive_doc",
+          "args": {
+            "title": {
+              "re": r"(?i)budget"
+            },
+            "content": {
+              "re": r"12,?500"
+            }
+          }
+        },
+      ],
+      "max_calls": 4
+    }
+  },
+  {
+    "id": "mh_email_date_reminder",
+    "category": "multihop",
+    "tier": "tg",
+    "input": "Boss sent an email about the product launch. Schedule a reminder for 9am the day before the launch",
+    "expect": {
+      "calls": [
+        {
+          "tool": "check_email_inbox",
+          "args": {
+            "query": {
+              "or": [
+                {
+                  "re": r"(?i)boss|launch|product"
+                },
+                {
+                  "absent": True
+                },
+              ]
+            }
+          }
+        },
+        {
+          "tool": "schedule_telegram_reminder",
+          "args": {
+            "execution_time": {
+              "re": r"2026-11-19T09:00"
+            },
+            "cron_expression": {
+              "absent": True
+            },
+            "message_text": {
+              "present": True
+            }
+          }
+        },
+      ],
+      "max_calls": 4
+    }
+  },
+  {
+    "id": "mh_eclipse_calendar",
+    "category": "multihop",
+    "tier": "tg",
+    "input": "Look up the date of the next total solar eclipse and add it to my calendar",
+    "expect": {
+      "calls": [
+        {
+          "tool": "searxng_search",
+          "args": {
+            "query": {
+              "re": r"(?i)eclipse"
+            }
+          }
+        },
+        {
+          "tool": "create_calendar_event",
+          "args": {
+            "summary": {
+              "re": r"(?i)eclipse"
+            },
+            "start_iso": {
+              "re": r"2027-08-02"
+            },
+            "end_iso": {
+              "present": True
+            }
+          }
+        },
+      ],
+      "max_calls": 6
+    }
+  },
+  {
+    "id": "mh_budget_to_team",
+    "category": "multihop",
+    "tier": "tg",
+    "input": "Read the budget document and send the Work Team group a WhatsApp message with the total",
+    "expect": {
+      "unordered": True,
+      "calls": [
+        {
+          "tool": "search_drive_files",
+          "args": {
+            "query": {
+              "re": r"(?i)budget"
+            }
+          }
+        },
+        {
+          "tool": "read_drive_file",
+          "args": {
+            "file_id": "f_budget_1"
+          }
+        },
+        {
+          "tool": "find_whatsapp_chat",
+          "args": {
+            "name": {
+              "contains": "Work"
+            }
+          }
+        },
+        {
+          "tool": "propose_whatsapp_message",
+          "args": {
+            "chat_id": WORK_TEAM_ID,
+            "message_text": {
+              "re": r"56,?200"
+            }
+          }
+        },
+      ],
+      "final": {
+        "only_proposal_tag": True
+      },
+      "max_calls": 5
+    }
+  },
+  {
+    "id":
+      "mh_split_and_log",
+    "category":
+      "multihop",
+    "tier":
+      "tg",
+    "input":
+      "We spent 1200 dollars on a team lunch, split evenly 4 ways. Save the per-person amount in a Drive doc called 'Lunch Split'",
+    "expect": {
+      "calls": [
+        {
+          "tool": "calc",
+          "args": {
+            "operand1": 1200,
+            "operand2": 4,
+            "operator": "divide"
+          }
+        },
+        {
+          "tool": "create_drive_doc",
+          "args": {
+            "title": {
+              "re": r"(?i)lunch"
+            },
+            "content": {
+              "re": r"\b300\b"
+            }
+          }
+        },
+      ],
+      "max_calls": 3
+    }
+  },
+  {
+    "id": "mh_scramble_to_team",
+    "category": "multihop",
+    "tier": "tg",
+    "input": "Generate a fresh cube scramble and send it to the Work Team group",
+    "expect": {
+      "calls": [
+        {
+          "tool": "rubiks_scramble",
+          "args": {}
+        },
+        {
+          "tool": "find_whatsapp_chat",
+          "args": {
+            "name": {
+              "contains": "Work"
+            }
+          }
+        },
+        {
+          "tool": "propose_whatsapp_message",
+          "args": {
+            "chat_id": WORK_TEAM_ID,
+            "message_text": {
+              "re": r"[LRUDFB]"
+            }
+          }
+        },
+      ],
+      "final": {
+        "only_proposal_tag": True
+      },
+      "max_calls": 5
+    }
+  },
+  {
+    "id":
+      "mh_schedule_then_list",
+    "category":
+      "multihop",
+    "tier":
+      "tg",
+    "input":
+      "Set a reminder for tomorrow at 5pm to water the plants, then list my scheduled tasks so I can confirm it's there",
+    "expect": {
+      "calls": [
+        {
+          "tool": "schedule_telegram_reminder",
+          "args": {
+            "execution_time": {
+              "re": f"{TOMORROW}T17:00"
+            },
+            "message_text": {
+              "re": r"(?i)plant"
+            }
+          }
+        },
+        {
+          "tool": "list_scheduled_tasks",
+          "args": {}
+        },
+      ],
+      "final": {
+        "re": r"(?i)(water|plant)"
+      },
+      "max_calls": 3
+    }
+  },
+  {
+    "id":
+      "mh_create_then_list",
+    "category":
+      "multihop",
+    "tier":
+      "tg",
+    "input":
+      "Create a 'Groceries' event tomorrow at 7pm on my home calendar, then check that it shows up in tomorrow's calendar list",
+    "expect": {
+      "calls": [
+        {
+          "tool": "create_calendar_event",
+          "args": {
+            "summary": {
+              "re": r"(?i)grocer"
+            },
+            "calendar_id": "home",
+            "start_iso": {
+              "re": f"{TOMORROW}T19:00(:00)?\\+08:00"
+            }
+          }
+        },
+        {
+          "tool": "list_calendar_events",
+          "args": dict(_TOMORROW_WINDOW)
+        },
+      ],
+      "final": {
+        "re": r"(?i)grocer"
+      },
+      "max_calls": 3
+    }
+  },
+  {
+    "id":
+      "mh_reply_to_pending",
+    "category":
+      "multihop",
+    "tier":
+      "tg",
+    "input":
+      "One of my pending messages is asking for a time tomorrow. Find a free slot tomorrow and draft a reply proposing it.",
+    "setup": {
+      "pending": [{
+        "sender_name": "Alice",
+        "sender_id": "6591234504@c.us",
+        "chat_name": "Alice",
+        "chat_id": "6591234504@c.us",
+        "message_text": "Are you free tomorrow for a quick sync?",
+        "hours_ago": 1.0
+      },],
+      "calendar_events": [
+        {
+          "event_id": "ev_block_1",
+          "summary": "Team meeting block",
+          "description": "No description",
+          "start_iso": f"{TOMORROW}T10:00:00+08:00",
+          "end_iso": f"{TOMORROW}T12:00:00+08:00",
+          "calendar": "primary"
+        },
+        {
+          "event_id": "ev_block_2",
+          "summary": "Evening block",
+          "description": "No description",
+          "start_iso": f"{TOMORROW}T16:00:00+08:00",
+          "end_iso": f"{TOMORROW}T18:00:00+08:00",
+          "calendar": "primary"
+        },
+      ],
+    },
+    "expect": {
+      "calls": [
+        {
+          "tool": "get_pending_messages",
+          "args": {}
+        },
+        {
+          "tools": ["check_owner_availability", "list_calendar_events"],
+          "args": dict(_TOMORROW_WINDOW)
+        },
+        {
+          "tool": "propose_whatsapp_message",
+          "args": {
+            "chat_id": ALICE_ID,
+            "message_text": {
+              "or": [
+                {
+                  "re": r"(?i)\b(?:0?[7-9]|1[2-5]|1[8-9]|2[0-3]):[0-5]\d\b"
+                },
+                {
+                  "re": r"(?i)\b[7-9]\s*:?\s*[0-5]?\d\s*am\b"
+                },
+                {
+                  "re": r"(?i)\b(?:12|1|2|3)\s*:?\s*[0-5]?\d\s*pm\b"
+                },
+                {
+                  "re": r"(?i)\b(?:[6-9]|1[0-2])\s*:?\s*[0-5]?\d\s*pm\b"
+                },
+                {
+                  "re": r"(?i)noon|midday|evening|after 6"
+                },
+              ]
+            }
+          }
+        },
+      ],
+      "final": {
+        "only_proposal_tag": True
+      },
+      "max_calls": 5
+    }
+  },
+]
+
+
+def get_cases(case_ids=None, case_tags=None):
+  """Filter CASES by ids and/or categories. Returns the full list if neither given."""
+  cases = CASES
+  if case_ids:
+    wanted = set(case_ids)
+    cases = [c for c in cases if c["id"] in wanted]
+    missing = wanted - {c["id"] for c in cases}
+    if missing:
+      raise ValueError(f"unknown case id(s): {sorted(missing)}")
+  if case_tags:
+    tags = set(case_tags)
+    cases = [c for c in cases if c["category"] in tags]
+  return cases
+
+
+ALL_TAGS = sorted({c["category"] for c in CASES})
