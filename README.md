@@ -283,7 +283,7 @@ This project is open-sourced as a starting point for others to fork and build on
 
 ## Notes
 
-- LLM model is detected dynamically on each request - swap models in llama.cpp without restarting the bot
+- LLM model name is hardcoded to `basalt` in `core_brain.py` and sent with every chat request (other engines such as llama.cpp and vLLM ignore it) - swap models by editing `_MODEL` and restarting
 - Reasoning content (`reasoning_content`) is kept for Qwen models and stripped for others (e.g., Gemma)
 - Session context is capped at ~32K tokens with a sliding window that evicts oldest exchanges
 - `config.yaml` is the single source of truth - changes via Telegram commands (e.g., `/wa_on`) persist back to the file

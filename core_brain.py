@@ -26,6 +26,7 @@ ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 _CFG = config.load_config()
 _BASE_URL = _CFG.get('llm', {}).get('base_url', 'http://localhost:8080')
 _URL = f"{_BASE_URL}/v1/chat/completions"
+_MODEL = "basalt"
 _HEADERS = {
   "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:150.0) Gecko/20100101 Firefox/150.0",
   "Accept": "*/*",
@@ -358,6 +359,7 @@ async def get_llm_response(session_id, user_input, system_prompt_override=None, 
   payload = {
     "messages": payload_messages,
     "stream": False,
+    "model": _MODEL,
     "return_progress": True,
     "reasoning_format": "auto",
     "backend_sampling": False,
