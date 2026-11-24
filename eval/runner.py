@@ -186,12 +186,14 @@ async def run_all(cases, endpoint, model, args):
       print(f"[{i}/{total}] {case['id']}: {status}" +
             (f"  ({grade['verdicts'][0][:120]})" if grade["verdicts"] else ""))
     passed = any(r["pass"] for r in repeats)
+    passed_all = all(r["pass"] for r in repeats)
     best = min(repeats, key=lambda r: (not r["pass"], len(r["verdicts"])))
     results.append({
       "id": case["id"],
       "category": case["category"],
       "tier": case["tier"],
       "pass": passed,
+      "pass_all": passed_all,
       "repeat": args.repeat,
       "repeats": repeats,
       "best": best,
@@ -201,11 +203,16 @@ async def run_all(cases, endpoint, model, args):
 
 def print_summary(results, model, endpoint, path):
   passed = sum(1 for c in results if c["pass"])
+  passed_all = sum(1 for c in results if c.get("pass_all"))
+  repeats = max((c.get("repeat") or 1 for c in results), default=1)
   print()
   print("=" * 72)
   print(f"Model:    {model}")
   print(f"Endpoint: {endpoint}")
-  print(f"Pass:     {passed}/{len(results)}")
+  print(f"Pass (any repeat):  {passed}/{len(results)}")
+  if repeats > 1:
+    print(f"Pass (all repeats): {passed_all}/{len(results)}")
+  print(f"Repeat: {repeats}")
   by_cat = {}
   for c in results:
     p, t = by_cat.get(c["category"], (0, 0))

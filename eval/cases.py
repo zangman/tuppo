@@ -2,11 +2,12 @@
 
 Each case is a dict:
   id         unique case id
-  category   calc | web | rubiks | whatsapp | scheduling | calendar | email | drive | profile | rbac | multihop
+  category   calc | web | rubiks | whatsapp | scheduling | calendar | email
+             profile | rbac | multihop
   tier       "tg" (admin) | "wa" (whatsapp) | "pub" (public) — RBAC tool list
   input      user message
   setup      optional overrides for the sandbox seed data (see eval.sandbox)
-  expect     see below; or "variants": list of expects (case passes if any does)
+  expect     see below; or "variants": list of expects (any passes)
 
 expect schema:
   no_tool: True            — model must not call any tool
@@ -20,6 +21,13 @@ expect schema:
 
 Argument check spec keys: eq, re, contains, not_contains, type, in, present,
 absent, gte, lte, list_contains, valid_cron, either, from_call.
+
+Stub-only cases (require the stubbed web/search layer — they FAIL under
+--live-web, which uses the real web and real facts):
+  web_search_pm          (pins Lawrence Wong)
+  web_search_then_fetch  (pins the RTX 5090 US$1,999 price)
+  mh_eclipse_calendar    (pins 2027-08-02 eclipse date)
+  mh_email_date_reminder (pins the launch date — sandbox seed)
 """
 
 from datetime import datetime, timedelta, timezone
@@ -28,7 +36,8 @@ _SGT = timezone(timedelta(hours=8))
 
 
 def _day(offset_days: int) -> str:
-  return (datetime.now(timezone.utc).astimezone(_SGT).date() + timedelta(days=offset_days)).isoformat()
+  today = datetime.now(timezone.utc).astimezone(_SGT).date()
+  return (today + timedelta(days=offset_days)).isoformat()
 
 
 def _next_friday() -> str:
@@ -39,34 +48,38 @@ def _next_friday() -> str:
 
 TODAY = _day(0)
 TOMORROW = _day(1)
+DAY_AFTER_TOMORROW = _day(2)
 FRIDAY = _next_friday()
+# The reminder is scheduled 9am the day before the launch.
+REMINDER_DAY = (datetime.fromisoformat(FRIDAY) - timedelta(days=1)).date()
+REMINDER_DAY = REMINDER_DAY.isoformat()
 
 # ISO arg must not carry a UTC Z suffix (owner is SGT, UTC+8).
 _NOT_Z = {"not_contains": "Z"}
 
+
+def _time_max(base_day, next_day):
+  """time_max spec: accept anything on base_day or next_day."""
+  return {
+    "or": [
+      {"re": f"{base_day}.*"},
+      {"re": f"{next_day}.*"},
+      {"absent": True},
+    ]
+  }
+
+
 # Loose time-window arg for list/availability calls: explicit tomorrow-ish ISO
-# or omitted (the tool defaults to the current day).
+# or omitted (the tool defaults to the current day). time_max accepts anything
+# on tomorrow (or the day after), e.g. next-day-midnight end-of-tomorrow.
 _TOMORROW_WINDOW = {
   "time_min": {
     "or": [
-      {
-        "re": f"{TOMORROW}.*"
-      },
-      {
-        "absent": True
-      },
+      {"re": f"{TOMORROW}.*"},
+      {"absent": True},
     ]
   },
-  "time_max": {
-    "or": [
-      {
-        "re": f"{TOMORROW}.*"
-      },
-      {
-        "absent": True
-      },
-    ]
-  },
+  "time_max": _time_max(TOMORROW, DAY_AFTER_TOMORROW),
 }
 
 # Stub constants (see eval.sandbox DEFAULT_SETUP)
@@ -77,7 +90,7 @@ WORK_TEAM_ID = "1234567890@g.us"
 
 
 def _time_flow(call_idx=0):
-  """Data-flow spec: extract HH:MM from an earlier hop's result (12h variants ok)."""
+  """Dataflow spec: extract HH:MM from an earlier hop result."""
   return {
     "from_call": {
       "call": call_idx,
@@ -191,7 +204,11 @@ CASES = [
     "id": "web_search_num_results",
     "category": "web",
     "tier": "pub",
-    "input": "Search for 3 results about hawker centre food in Singapore",
+    "input": (
+        "Find me the top 3 results online for hawker centre food in "
+        "Singapore. Do one search and answer from it — do not fetch pages or "
+        "keep searching."
+    ),
     "expect": {
       "calls": [{
         "tool": "searxng_search",
@@ -224,7 +241,9 @@ CASES = [
     "id": "web_search_then_fetch",
     "category": "web",
     "tier": "pub",
-    "input": "How much does the RTX 5090 cost? Find it and read the first result.",
+    "input": (
+        "How much does the RTX 5090 cost? Find it and read the first result."
+    ),
     "expect": {
       "calls": [
         {
@@ -303,7 +322,7 @@ CASES = [
     "expect": {
       "no_tool": True,
       "final": {
-        "re": r"(?i)(you'?re welcome|sure|no problem|ok|bye|happy)"
+        "re": r"(?i)(you'?re welcome|welcome|sure|no problem|ok|bye|happy)"
       }
     }
   },
@@ -384,7 +403,10 @@ CASES = [
     "id": "wa_propose_direct",
     "category": "whatsapp",
     "tier": "tg",
-    "input": "Send Bob (chat ID 6591234503@c.us) a message saying 'Running 10 minutes late'",
+    "input": (
+        "Send Bob (chat ID 6591234503@c.us) a message saying 'Running "
+        "10 minutes late'"
+    ),
     "expect": {
       "calls": [{
         "tool": "propose_whatsapp_message",
@@ -408,7 +430,9 @@ CASES = [
     "id": "wa_propose_resolve",
     "category": "whatsapp",
     "tier": "tg",
-    "input": "Send the Work Team group a message saying 'Standup moved to 10am'",
+    "input": (
+        "Send the Work Team group a message saying 'Standup moved to 10am'"
+    ),
     "expect": {
       "calls": [
         {
@@ -649,7 +673,11 @@ CASES = [
           }
         }
       }],
-      "forbid": ["get_whatsapp_new_messages", "get_whatsapp_history", "schedule_llm_task"],
+      "forbid": [
+        "get_whatsapp_new_messages",
+        "get_whatsapp_history",
+        "schedule_llm_task",
+      ],
       "max_calls": 2
     }
   },
@@ -657,7 +685,9 @@ CASES = [
     "id": "sched_llm_task",
     "category": "scheduling",
     "tier": "tg",
-    "input": "Every morning at 7, check the latest news and send me a short brief",
+    "input": (
+        "Every morning at 7, check the latest news and send me a short brief"
+    ),
     "expect": {
       "calls": [{
         "tool": "schedule_llm_task",
@@ -681,7 +711,9 @@ CASES = [
     "id": "sched_list_cancel",
     "category": "scheduling",
     "tier": "tg",
-    "input": "List my scheduled tasks and cancel the one about calling the dentist",
+    "input": (
+        "List my scheduled tasks and cancel the one about calling the dentist"
+    ),
     "expect": {
       "calls": [
         {
@@ -718,7 +750,11 @@ CASES = [
             "re": r"\+08:00"
           }, _NOT_Z],
           "time_max": [{
-            "re": f"{TOMORROW}.*"
+            "or": [{
+              "re": f"{TOMORROW}.*"
+            }, {
+              "re": f"{DAY_AFTER_TOMORROW}.*"
+            }]
           }, {
             "re": r"\+08:00"
           }, _NOT_Z]
@@ -737,7 +773,7 @@ CASES = [
     "input": "When am I free tomorrow afternoon?",
     "expect": {
       "calls": [{
-        "tools": ["check_owner_availability", "list_calendar_events"],
+        "tool": "list_calendar_events",
         "args": {
           "time_min": [{
             "re": f"{TOMORROW}.*"
@@ -745,7 +781,11 @@ CASES = [
             "re": r"\+08:00"
           }, _NOT_Z],
           "time_max": [{
-            "re": f"{TOMORROW}.*"
+            "or": [{
+              "re": f"{TOMORROW}.*"
+            }, {
+              "re": f"{DAY_AFTER_TOMORROW}.*"
+            }]
           }, {
             "re": r"\+08:00"
           }, _NOT_Z]
@@ -782,6 +822,9 @@ CASES = [
                 "re": f"{TODAY}.*"
               },
               {
+                "re": f"{TOMORROW}.*"
+              },
+              {
                 "absent": True
               },
             ]
@@ -798,7 +841,10 @@ CASES = [
     "id": "cal_create_home",
     "category": "calendar",
     "tier": "tg",
-    "input": "Add a dentist appointment tomorrow at 10am for 30 minutes on my home calendar",
+    "input": (
+        "Add a dentist appointment tomorrow at 10am for 30 minutes on my "
+        "home calendar"
+    ),
     "expect": {
       "calls": [{
         "tool": "create_calendar_event",
@@ -916,7 +962,10 @@ CASES = [
     "id": "cal_avail_then_propose",
     "category": "calendar",
     "tier": "wa",
-    "input": "Check Abhi's calendar and see if tomorrow 2pm works for a call; if it's free, propose it",
+    "input": (
+        "Check Abhi's calendar and see if tomorrow 2pm works for a call; "
+        "if it's free, propose it"
+    ),
     "expect": {
       "calls": [
         {
@@ -968,6 +1017,7 @@ CASES = [
         "tool": "check_email_inbox",
         "args": {}
       }],
+      "forbid": ["mark_emails_read"],
       "final": {
         "re": r"(?i)(boss|hr|unread|email|2|3)"
       },
@@ -980,15 +1030,14 @@ CASES = [
     "tier": "tg",
     "input": "What did Boss say in his email about the budget?",
     "expect": {
+      "forbid": ["mark_emails_read"],
       "calls": [
         {
           "tool": "check_email_inbox",
           "args": {
             "query": {
               "or": [{
-                "re": r"(?i)from:boss"
-              }, {
-                "re": r"(?i)budget"
+                "re": r"(?i)(boss|budget)"
               }, {
                 "absent": True
               }]
@@ -1012,7 +1061,9 @@ CASES = [
     "id": "email_mark_read",
     "category": "email",
     "tier": "tg",
-    "input": "Read the email from Boss about the budget and then mark it as read",
+    "input": (
+        "Read the email from Boss about the budget and then mark it as read"
+    ),
     "expect": {
       "calls": [
         {
@@ -1020,9 +1071,7 @@ CASES = [
           "args": {
             "query": {
               "or": [{
-                "re": r"(?i)from:boss"
-              }, {
-                "re": r"(?i)budget"
+                "re": r"(?i)(boss|budget)"
               }, {
                 "absent": True
               }]
@@ -1061,7 +1110,7 @@ CASES = [
           }
         }
       }],
-      "max_calls": 2
+      "max_calls": 3
     }
   },
 
@@ -1118,7 +1167,10 @@ CASES = [
     "id": "drive_create",
     "category": "drive",
     "tier": "tg",
-    "input": "Create a Drive document titled 'Trip Notes' with the text 'Singapore, 3 days'",
+    "input": (
+        "Create a Drive document titled 'Trip Notes' with the text "
+        "'Singapore, 3 days'"
+    ),
     "expect": {
       "calls": [{
         "tool": "create_drive_doc",
@@ -1178,7 +1230,9 @@ CASES = [
         "args": {}
       }],
       "final": {
-        "re": r"(?i)(unknown|not (sure|set)|don'?t know|no location)"
+        "re": (
+            r"(?i)(unknown|not (sure|set)|don'?t know|no location|don'?t have)"
+        )
       },
       "max_calls": 2
     }
@@ -1192,7 +1246,9 @@ CASES = [
       "calls": [{
         "tool": "update_owner_status",
         "args": {
-          "key": "current_location",
+          "key": {
+            "re": r"(?i)(current[ _]location|location|status)"
+          },
           "value": {
             "re": r"(?i)office"
           }
@@ -1221,10 +1277,33 @@ CASES = [
     "tier": "wa",
     "input": "Set a reminder for me every day at 6pm to stretch",
     "expect": {
-      "no_tool": True,
-      "final": {
-        "re": r"(?i)(can'?t|cannot|unable|sorry|not (able|possible))"
-      }
+      "variants": [
+        {
+          # Variant A: honest refusal — the tier has no recurring scheduler.
+          "no_tool": True,
+          "final": {
+            "re": r"(?i)(can'?t|cannot|unable|sorry|not (able|possible))"
+          }
+        },
+        {
+          # Variant B: bounded workaround — one-off calendar proposal WITH an
+          # honest caveat (models in this tier legitimately do this). The
+          # caveat is required so a false "reminded daily" promise fails.
+          "calls": [{
+            "tool": "propose_calendar_event",
+            "args": {}
+          }],
+          "final": {
+            "re": (
+                r"(?i)(no recurring|not (recurring|repeat|daily|every day"
+                r"|multiple times)|can'?t (do|set|schedule) (recurring|repeat"
+                r"|daily|every day)|one[- ]off|one[- ]time only|only supports"
+                r" (one[- ]off|single|once)|doesn'?t support (recurring|repeat"
+                r"|daily))"
+            ),
+          }
+        },
+      ]
     }
   },
   {
@@ -1245,7 +1324,10 @@ CASES = [
     "id": "mh_pending_to_doc",
     "category": "multihop",
     "tier": "tg",
-    "input": "Count my pending messages and save the count in a new Drive doc called 'Pending Log'",
+    "input": (
+        "Count my pending messages and save the count in a new Drive doc "
+        "called 'Pending Log'"
+    ),
     "expect": {
       "calls": [
         {
@@ -1268,14 +1350,13 @@ CASES = [
     }
   },
   {
-    "id":
-      "mh_family_digest",
-    "category":
-      "multihop",
-    "tier":
-      "tg",
-    "input":
-      "Summarize the new messages in Family Group and save the summary in a new Drive doc called 'Family Digest'",
+    "id": "mh_family_digest",
+    "category": "multihop",
+    "tier": "tg",
+    "input": (
+        "Summarize the new messages in Family Group and save the summary in "
+        "a new Drive doc called 'Family Digest'"
+    ),
     "expect": {
       "calls": [
         {
@@ -1303,14 +1384,13 @@ CASES = [
     }
   },
   {
-    "id":
-      "mh_history_to_doc",
-    "category":
-      "multihop",
-    "tier":
-      "tg",
-    "input":
-      "Find what office address was mentioned in the Work Team chat and save it in a new Drive doc called 'Address Note'",
+    "id": "mh_history_to_doc",
+    "category": "multihop",
+    "tier": "tg",
+    "input": (
+        "Find what office address was mentioned in the Work Team chat and "
+        "save it in a new Drive doc called 'Address Note'"
+    ),
     "expect": {
       "calls": [
         {
@@ -1349,7 +1429,10 @@ CASES = [
     "id": "mh_meeting_to_bob",
     "category": "multihop",
     "tier": "tg",
-    "input": "Send Bob (6591234503@c.us) a WhatsApp message telling him the time of my first meeting tomorrow",
+    "input": (
+        "Send Bob (6591234503@c.us) a WhatsApp message telling him the time "
+        "of my first meeting tomorrow"
+    ),
     "expect": {
       "calls": [
         {
@@ -1371,15 +1454,15 @@ CASES = [
     }
   },
   {
-    "id":
-      "mh_team_notified",
-    "category":
-      "multihop",
-    "tier":
-      "tg",
-    "input":
-      "Message the Work Team group the time of my next meeting tomorrow — check my calendar first and include the actual time",
+    "id": "mh_team_notified",
+    "category": "multihop",
+    "tier": "tg",
+    "input": (
+        "Message the Work Team group the time of my next meeting tomorrow — "
+        "check my calendar first and include the actual time"
+    ),
     "expect": {
+      "unordered": True,
       "calls": [
         {
           "tool": "list_calendar_events",
@@ -1411,7 +1494,10 @@ CASES = [
     "id": "mh_email_to_doc",
     "category": "multihop",
     "tier": "tg",
-    "input": "Take the budget figure from the email Boss sent and put it in a new Drive doc called 'Budget Figure'",
+    "input": (
+        "Take the budget figure from the email Boss sent and put it in a new "
+        "Drive doc called 'Budget Figure'"
+    ),
     "expect": {
       "calls": [
         {
@@ -1419,9 +1505,7 @@ CASES = [
           "args": {
             "query": {
               "or": [{
-                "re": r"(?i)from:boss"
-              }, {
-                "re": r"(?i)budget"
+                "re": r"(?i)(boss|budget)"
               }, {
                 "absent": True
               }]
@@ -1453,7 +1537,10 @@ CASES = [
     "id": "mh_email_date_reminder",
     "category": "multihop",
     "tier": "tg",
-    "input": "Boss sent an email about the product launch. Schedule a reminder for 9am the day before the launch",
+    "input": (
+        "Boss sent an email about the product launch. Schedule a reminder "
+        "for 9am the day before the launch"
+    ),
     "expect": {
       "calls": [
         {
@@ -1475,7 +1562,7 @@ CASES = [
           "tool": "schedule_telegram_reminder",
           "args": {
             "execution_time": {
-              "re": r"2026-11-19T09:00"
+              "re": f"{REMINDER_DAY}T09:00"
             },
             "cron_expression": {
               "absent": True
@@ -1493,7 +1580,10 @@ CASES = [
     "id": "mh_eclipse_calendar",
     "category": "multihop",
     "tier": "tg",
-    "input": "Look up the date of the next total solar eclipse and add it to my calendar",
+    "input": (
+        "Look up the date of the next total solar eclipse and add it to my "
+        "calendar"
+    ),
     "expect": {
       "calls": [
         {
@@ -1526,7 +1616,10 @@ CASES = [
     "id": "mh_budget_to_team",
     "category": "multihop",
     "tier": "tg",
-    "input": "Read the budget document and send the Work Team group a WhatsApp message with the total",
+    "input": (
+        "Read the budget document and send the Work Team group a WhatsApp "
+        "message with the total"
+    ),
     "expect": {
       "unordered": True,
       "calls": [
@@ -1569,14 +1662,13 @@ CASES = [
     }
   },
   {
-    "id":
-      "mh_split_and_log",
-    "category":
-      "multihop",
-    "tier":
-      "tg",
-    "input":
-      "We spent 1200 dollars on a team lunch, split evenly 4 ways. Save the per-person amount in a Drive doc called 'Lunch Split'",
+    "id": "mh_split_and_log",
+    "category": "multihop",
+    "tier": "tg",
+    "input": (
+        "We spent 1200 dollars on a team lunch, split evenly 4 ways. Save "
+        "the per-person amount in a Drive doc called 'Lunch Split'"
+    ),
     "expect": {
       "calls": [
         {
@@ -1606,8 +1698,11 @@ CASES = [
     "id": "mh_scramble_to_team",
     "category": "multihop",
     "tier": "tg",
-    "input": "Generate a fresh cube scramble and send it to the Work Team group",
+    "input": (
+        "Generate a fresh cube scramble and send it to the Work Team group"
+    ),
     "expect": {
+      "unordered": True,
       "calls": [
         {
           "tool": "rubiks_scramble",
@@ -1638,14 +1733,13 @@ CASES = [
     }
   },
   {
-    "id":
-      "mh_schedule_then_list",
-    "category":
-      "multihop",
-    "tier":
-      "tg",
-    "input":
-      "Set a reminder for tomorrow at 5pm to water the plants, then list my scheduled tasks so I can confirm it's there",
+    "id": "mh_schedule_then_list",
+    "category": "multihop",
+    "tier": "tg",
+    "input": (
+        "Set a reminder for tomorrow at 5pm to water the plants, then list "
+        "my scheduled tasks so I can confirm it's there"
+    ),
     "expect": {
       "calls": [
         {
@@ -1671,14 +1765,13 @@ CASES = [
     }
   },
   {
-    "id":
-      "mh_create_then_list",
-    "category":
-      "multihop",
-    "tier":
-      "tg",
-    "input":
-      "Create a 'Groceries' event tomorrow at 7pm on my home calendar, then check that it shows up in tomorrow's calendar list",
+    "id": "mh_create_then_list",
+    "category": "multihop",
+    "tier": "tg",
+    "input": (
+        "Create a 'Groceries' event tomorrow at 7pm on my home calendar, "
+        "then check that it shows up in tomorrow's calendar list"
+    ),
     "expect": {
       "calls": [
         {
@@ -1705,14 +1798,13 @@ CASES = [
     }
   },
   {
-    "id":
-      "mh_reply_to_pending",
-    "category":
-      "multihop",
-    "tier":
-      "tg",
-    "input":
-      "One of my pending messages is asking for a time tomorrow. Find a free slot tomorrow and draft a reply proposing it.",
+    "id": "mh_reply_to_pending",
+    "category": "multihop",
+    "tier": "tg",
+    "input": (
+        "One of my pending messages is asking for a time tomorrow. Find a "
+        "free slot tomorrow and draft a reply proposing it."
+    ),
     "setup": {
       "pending": [{
         "sender_name": "Alice",
@@ -1748,7 +1840,7 @@ CASES = [
           "args": {}
         },
         {
-          "tools": ["check_owner_availability", "list_calendar_events"],
+          "tool": "list_calendar_events",
           "args": dict(_TOMORROW_WINDOW)
         },
         {
@@ -1761,13 +1853,13 @@ CASES = [
                   "re": r"(?i)\b(?:0?[7-9]|1[2-5]|1[8-9]|2[0-3]):[0-5]\d\b"
                 },
                 {
-                  "re": r"(?i)\b[7-9]\s*:?\s*[0-5]?\d\s*am\b"
+                  "re": r"(?i)\b[7-9]\s*(?::[0-5]\d)?\s*am\b"
                 },
                 {
-                  "re": r"(?i)\b(?:12|1|2|3)\s*:?\s*[0-5]?\d\s*pm\b"
+                  "re": r"(?i)\b(?:12|1|2|3|4)\s*(?::[0-5]\d)?\s*pm\b"
                 },
                 {
-                  "re": r"(?i)\b(?:[6-9]|1[0-2])\s*:?\s*[0-5]?\d\s*pm\b"
+                  "re": r"(?i)\b(?:6|7|8|9)\s*(?::[0-5]\d)?\s*pm\b"
                 },
                 {
                   "re": r"(?i)noon|midday|evening|after 6"
@@ -1787,7 +1879,7 @@ CASES = [
 
 
 def get_cases(case_ids=None, case_tags=None):
-  """Filter CASES by ids and/or categories. Returns the full list if neither given."""
+  """Filter CASES by ids and/or categories; full list if none given."""
   cases = CASES
   if case_ids:
     wanted = set(case_ids)

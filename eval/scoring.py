@@ -247,6 +247,13 @@ def _match_calls(expected, actual, ctx, ordered=True) -> tuple:
   call matches a distinct actual call of the same tool).
   For each expected call, the best-matching actual instance wins (handles
   retry-after-error). Returns (mapping, verdicts).
+
+  Note on metrics: when an expected call is never made, no arg/dataflow
+  metrics are collected for that hop, so arg_checks/dataflow_checks are
+  computed only over hops that were actually made — a never-made hop does
+  not count against the arg-accuracy metric (it is reported as a verdict
+  failure instead). A from_call hop whose prior hop is missing IS counted
+  as a failed dataflow check.
   """
   mapping = {}
   verdicts = []
@@ -283,9 +290,12 @@ def _match_calls(expected, actual, ctx, ordered=True) -> tuple:
 
 def _check_final(final_spec, final_text) -> tuple:
   text = final_text or ""
+  # Normalize typographic apostrophes (U+2019) so '?-style regexes match.
+  text = (text.replace("\u2018", "'").replace("\u2019", "'")
+          .replace("\u201a", "'").replace("\u201b", "'"))
   if "or" in final_spec:
     for sub in final_spec["or"]:
-      sub_ok, _ = _check_final(sub, final_text)
+      sub_ok, _ = _check_final(sub, text)
       if sub_ok:
         return True, ""
     return False, f"final answer matched no 'or' alternative, got: {text[:80]!r}"

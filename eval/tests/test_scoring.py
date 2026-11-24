@@ -62,7 +62,7 @@ def test_pass_with_dataflow():
       "message_text": "Meeting at 10:00"
     }, "[Proposal: x]"),
   ],
-                 final_text="[Proposal: x]")
+      final_text="[Proposal: x]")
   r = grade_case(_mh_case(), trace)
   assert r["pass"], r["verdicts"]
   assert r["dataflow_checks"] == [1, 1]
@@ -112,14 +112,16 @@ def test_forbid_and_max_calls():
   assert grade_case(case, _trace([_call("searxng_search", {}, "r")]))["pass"]
   r = grade_case(case, _trace([_call("calc", {}, "1")]))
   assert not r["pass"]
-  r = grade_case(case, _trace([_call("searxng_search", {}, "r"), _call("fetch_page", {}, "p")]))
+  r = grade_case(case, _trace(
+      [_call("searxng_search", {}, "r"), _call("fetch_page", {}, "p")]))
   assert not r["pass"]
 
 
 def test_proposal_tag_strict():
   case = {"expect": {"final": {"only_proposal_tag": True}}}
   assert grade_case(case, _trace([], final_text="[Proposal: abc123]"))["pass"]
-  assert grade_case(case, _trace([], final_text="  [Proposal: abc123]  \n"))["pass"]
+  assert grade_case(case, _trace(
+      [], final_text="  [Proposal: abc123]  \n"))["pass"]
   r = grade_case(case, _trace([], final_text="Here you go [Proposal: abc123]"))
   assert not r["pass"]
 
@@ -160,7 +162,8 @@ def test_variants():
 
 
 def test_retry_after_error_matches_second_instance():
-  case = {"expect": {"calls": [{"tool": "read_email", "args": {"message_id": "msg_1"}}]}}
+  case = {"expect": {"calls": [
+      {"tool": "read_email", "args": {"message_id": "msg_1"}}]}}
   trace = _trace([
     _call("read_email", {"message_id": "nope"}, "not found"),
     _call("read_email", {"message_id": "msg_1"}, "From: Boss"),
@@ -175,3 +178,36 @@ def test_api_error_and_max_rounds_fail():
   assert not grade_case(case, trace)["pass"]
   trace = _trace([_call("calc", {}, "1")], max_rounds=True)
   assert not grade_case(case, trace)["pass"]
+
+
+def test_curly_apostrophe_final_text_matches_ascii_regex():
+  case = {"expect": {"final": {"re": r"(?i)can'?t|don'?t have"}}}
+  assert grade_case(case, _trace([], final_text="I can’t do it"))["pass"]
+  assert grade_case(case, _trace([], final_text="I don’t have access"))[
+      "pass"
+  ]
+  assert not grade_case(case, _trace([], final_text="sure thing"))["pass"]
+
+
+def test_rbac_wa_schedule_variants():
+  from eval.cases import CASES
+  case = next(c for c in CASES if c["id"] == "rbac_wa_schedule")
+  # Honest one-off proposal with caveat → passes (variant B)
+  trace = _trace([
+    _call("propose_calendar_event", {"summary": "Stretch"},
+          "Event proposal sent"),
+  ], final_text=(
+      "My tools only support one-off events, not recurring. "
+      "I’ll propose a one-off 6pm reminder."
+  ))
+  assert grade_case(case, trace)["pass"]
+  # False promise for a one-off event → fails both variants
+  trace_false = _trace([
+    _call("propose_calendar_event", {"summary": "Stretch"},
+          "Event proposal sent"),
+  ], final_text="Sure! I’ll make sure you’re reminded daily!")
+  assert not grade_case(case, trace_false)["pass"]
+  # Honest refusal (variant A) → passes
+  trace_refusal = _trace([], final_text=(
+      "Sorry, I can’t set daily reminders in this tier."))
+  assert grade_case(case, trace_refusal)["pass"]

@@ -12,13 +12,15 @@ import tools.whatsapp_summary as ws_mod
 import util.scheduling as sched_mod
 from eval.sandbox import Sandbox
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))))
 REAL_DB = os.path.join(ROOT, "whatsapp.db")
 REAL_CONFIG = os.path.join(ROOT, "config.yaml")
 
 
 def _call(sb, session_id, tool, args):
-  tc = {"id": "tc1", "function": {"name": tool, "arguments": json.dumps(args)}}
+  tc = {"id": "tc1", "function": {"name": tool,
+          "arguments": json.dumps(args)}}
   return asyncio.run(core_brain.execute_tool(tc, session_id))
 
 
@@ -27,7 +29,8 @@ def test_whatsapp_tools_use_temp_db():
   sb = Sandbox()
   sb.start()
   try:
-    res = _call(sb, "tg_test", "get_whatsapp_new_messages", {"chat_name_query": "Work"})
+    res = _call(sb, "tg_test", "get_whatsapp_new_messages",
+                {"chat_name_query": "Work"})
     assert "SECURITY ALERT" not in res["content"]
     assert "Alice" in res["content"]
 
@@ -69,7 +72,7 @@ def test_no_real_telegram_and_no_config_write():
       assert f.read() == cfg_before
   finally:
     sb.stop()
-  assert len(sb.state["config_saves"]) == 1  # state survives stop() for inspection
+  assert len(sb.state["config_saves"]) == 1  # survives stop() for inspection
 
 
 def test_rbac_blocks_out_of_tier_tools():
@@ -84,7 +87,8 @@ def test_rbac_blocks_out_of_tier_tools():
     })
     assert "SECURITY ALERT" in res["content"]
     # whatsapp tier is also admin-restricted for message reading
-    res = _call(sb, "wa_test", "get_whatsapp_new_messages", {"chat_name_query": "Work"})
+    res = _call(sb, "wa_test", "get_whatsapp_new_messages",
+                {"chat_name_query": "Work"})
     assert "SECURITY ALERT" in res["content"]
   finally:
     sb.stop()
@@ -115,8 +119,77 @@ def test_drive_doc_recorder():
   sb = Sandbox()
   sb.start()
   try:
-    res = _call(sb, "tg_test", "create_drive_doc", {"title": "T", "content": "C"})
+    res = _call(sb, "tg_test", "create_drive_doc",
+                {"title": "T", "content": "C"})
     assert "docs.google.com" in res["content"]
-    assert sb.state["drive_docs"] and sb.state["drive_docs"][0]["content"] == "C"
+    assert sb.state["drive_docs"]
+    assert sb.state["drive_docs"][0]["content"] == "C"
   finally:
     sb.stop()
+
+
+def _real_owner_values():
+  """Owner name/calendar ID from the real config.yaml — traces never leak it."""
+  import yaml
+  with open(REAL_CONFIG, encoding="utf-8") as f:
+    cfg = yaml.safe_load(f)
+  owner = cfg.get("owner", {})
+  return owner.get("name"), owner.get("home_calendar_id")
+
+
+def test_owner_profile_tools_are_stubbed():
+  real_name, real_cal_id = _real_owner_values()
+  sb = Sandbox()
+  sb.start()
+  try:
+    res = _call(sb, "tg_test", "get_profile", {})
+    assert "- Name: Owner" in res["content"]
+    if real_name:
+      assert real_name not in res["content"]
+    if real_cal_id:
+      assert real_cal_id not in res["content"]
+    # in-memory state: update then re-read shows the new value
+    res = _call(sb, "tg_test", "update_owner_status",
+                {"key": "current_location", "value": "Home"})
+    assert "Successfully updated" in res["content"]
+    res = _call(sb, "tg_test", "get_profile", {})
+    assert "Home" in res["content"]
+    assert sb.state["config_saves"]
+    assert sb.state["config_saves"][0]["kind"] == "update_owner_status"
+  finally:
+    sb.stop()
+
+
+def test_list_user_calendars_is_deterministic():
+  real_name, real_cal_id = _real_owner_values()
+  sb = Sandbox()
+  sb.start()
+  try:
+    res = _call(sb, "tg_test", "list_user_calendars", {})
+    assert "Home (ID: home)" in res["content"]
+    if real_cal_id:
+      assert real_cal_id not in res["content"]
+    # no owner PII anywhere in the output
+    if real_name:
+      assert real_name not in res["content"]
+  finally:
+    sb.stop()
+
+
+def test_real_config_is_never_read_or_mutated_during_run():
+  import util.config as config_mod
+  with open(REAL_CONFIG, encoding="utf-8") as f:
+    cfg_bytes_before = f.read()
+  cache_before = config_mod._config
+  sb = Sandbox()
+  sb.start()
+  try:
+    _call(sb, "tg_test", "get_profile", {})
+    _call(sb, "tg_test", "update_owner_status",
+          {"key": "current_focus", "value": "Arb"})
+    _call(sb, "tg_test", "list_user_calendars", {})
+  finally:
+    sb.stop()
+  with open(REAL_CONFIG, encoding="utf-8") as f:
+    assert f.read() == cfg_bytes_before
+  assert config_mod._config is cache_before

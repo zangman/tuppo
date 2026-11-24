@@ -19,6 +19,7 @@ def slugify_model(model: str) -> str:
 def compute_metrics(case_results) -> dict:
   total = len(case_results)
   passed = sum(1 for c in case_results if c["pass"])
+  passed_all = sum(1 for c in case_results if c.get("pass_all"))
   by_category = {}
   for c in case_results:
     p, t = by_category.get(c["category"], (0, 0))
@@ -58,6 +59,7 @@ def compute_metrics(case_results) -> dict:
   return {
     "cases": total,
     "passed": passed,
+    "passed_all_repeats": passed_all,
     "pass_rate": _pct(passed, total),
     "pass_rate_by_category": {
       k: {
