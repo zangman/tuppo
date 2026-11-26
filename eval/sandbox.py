@@ -499,7 +499,7 @@ class Sandbox:
         "calendar_events": [],
         "counter": 0,
     }
-    self._inbox = list(self.setup["inbox"])
+    self._inbox = [dict(m, read=False) for m in self.setup["inbox"]]
     self._drive_files = list(self.setup["drive_files"])
     self._drive_contents = dict(self.setup["drive_file_contents"])
 
@@ -843,7 +843,9 @@ class Sandbox:
   # ── gmail stubs (output formats mirror tools/gmail.py) ──────────────
 
   def _stub_check_inbox(self, max_results=10, query=None):
-    msgs = list(self._inbox)
+    # Mirror tools/gmail.py check_inbox: the listing covers unread messages
+    # only, and returned messages are marked as read afterwards.
+    msgs = [m for m in self._inbox if not m.get("read")]
     if query:
       q = str(query).lower()
       if "from:boss" in q:
@@ -852,8 +854,11 @@ class Sandbox:
         msgs = []
     if not msgs:
       return "No unread emails in your inbox."
-    lines = [f"Unread emails ({len(msgs)} of {len(msgs)} total):"]
-    for m in msgs[:max_results]:
+    fetched = msgs[:max_results]
+    for m in fetched:
+      m["read"] = True
+    lines = [f"Unread emails ({len(fetched)} of {len(fetched)} total):"]
+    for m in fetched:
       lines.append(
           f"  [{m['id']}] {m['date']}\n"
           f"    From: {m['frm']}\n"
@@ -874,6 +879,9 @@ class Sandbox:
   def _stub_mark_emails_read(self, message_ids):
     if not message_ids:
       return "No messages to mark as read."
+    for m in self._inbox:
+      if m["id"] in message_ids:
+        m["read"] = True
     return f"Marked {len(message_ids)} email(s) as read."
 
   # ── drive stubs (output formats mirror tools/google_drive.py) ───────

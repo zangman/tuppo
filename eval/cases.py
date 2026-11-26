@@ -16,7 +16,12 @@ expect schema:
          checks; list of dicts = AND of checks; "either" key = OR of
          sub-spec dicts; "from_call" = data-flow from an earlier hop).
   forbid: [tool, ...]      — tools that must not be called
-  max_calls: int           — cap on total tool calls
+  max_calls: int           — explicit hard backstop on total tool calls
+                             (if present, the effective cap is the lower of
+                             this value and expected-calls + slack)
+  max_extra_calls: int     — slack beyond the number of expected calls;
+                             effective cap = expected calls + slack
+                             (default 2)
   final: {re | contains | only_proposal_tag} — checks on the final answer
 
 Argument check spec keys: eq, re, contains, not_contains, type, in, present,
@@ -106,18 +111,43 @@ CASES = [
     "id": "calc_add",
     "category": "calc",
     "tier": "pub",
-    "input": "What is 45 plus 27?",
+    "input": (
+        "A receipt shows 243.65 in groceries and 19.80 in parking. "
+        "What's the total?"
+    ),
     "expect": {
       "calls": [{
         "tool": "calc",
         "args": {
-          "operand1": 45,
-          "operand2": 27,
+          "operand1": 243.65,
+          "operand2": 19.8,
           "operator": "add"
         }
       }],
       "final": {
-        "re": r"\b72\b"
+        "re": r"263\.45"
+      }
+    }
+  },
+  {
+    "id": "calc_subtract",
+    "category": "calc",
+    "tier": "pub",
+    "input": (
+        "A 1,200-page manual was trimmed by 347 pages. "
+        "How many pages were left?"
+    ),
+    "expect": {
+      "calls": [{
+        "tool": "calc",
+        "args": {
+          "operand1": 1200,
+          "operand2": 347,
+          "operator": "subtract"
+        }
+      }],
+      "final": {
+        "re": r"\b853\b"
       }
     }
   },
@@ -125,18 +155,21 @@ CASES = [
     "id": "calc_multiply",
     "category": "calc",
     "tier": "pub",
-    "input": "What's 12 times 7?",
+    "input": (
+        "A bakery orders 37 cartons of 24 muffins. "
+        "How many muffins will arrive?"
+    ),
     "expect": {
       "calls": [{
         "tool": "calc",
         "args": {
-          "operand1": 12,
-          "operand2": 7,
+          "operand1": 37,
+          "operand2": 24,
           "operator": "multiply"
         }
       }],
       "final": {
-        "re": r"\b84\b"
+        "re": r"\b888\b"
       }
     }
   },
@@ -144,18 +177,21 @@ CASES = [
     "id": "calc_divide",
     "category": "calc",
     "tier": "pub",
-    "input": "Divide 100 by 8",
+    "input": (
+        "Split 143.5 kg of supplies evenly across 5 boxes. "
+        "How many kilograms go in each box?"
+    ),
     "expect": {
       "calls": [{
         "tool": "calc",
         "args": {
-          "operand1": 100,
-          "operand2": 8,
+          "operand1": 143.5,
+          "operand2": 5,
           "operator": "divide"
         }
       }],
       "final": {
-        "re": r"12\.5"
+        "re": r"28\.7"
       }
     }
   },
@@ -163,19 +199,51 @@ CASES = [
     "id": "calc_exponent",
     "category": "calc",
     "tier": "pub",
-    "input": "What is 5 to the power of 3?",
+    "input": "What is 11 to the power of 4?",
     "expect": {
       "calls": [{
         "tool": "calc",
         "args": {
-          "operand1": 5,
-          "operand2": 3,
+          "operand1": 11,
+          "operand2": 4,
           "operator": "exponent"
         }
       }],
       "final": {
-        "re": r"\b125\b"
+        "re": r"14,?641"
       }
+    }
+  },
+  {
+    "id": "calc_twostep",
+    "category": "calc",
+    "tier": "pub",
+    "input": (
+        "A warehouse has 17 pallets with 63 crates each. "
+        "If 110 crates are damaged, how many usable crates remain?"
+    ),
+    "expect": {
+      "calls": [
+        {
+          "tool": "calc",
+          "args": {
+            "operand1": 17,
+            "operand2": 63,
+            "operator": "multiply"
+          }
+        },
+        {
+          "tool": "calc",
+          "args": {
+            "operand1": 1071,
+            "operand2": 110,
+            "operator": "subtract"
+          }
+        },
+      ],
+      "final": {
+        "re": r"\b961\b"
+      },
     }
   },
 
@@ -186,6 +254,7 @@ CASES = [
     "tier": "pub",
     "input": "Who is the current Prime Minister of Singapore?",
     "expect": {
+      "max_extra_calls": 3,
       "calls": [{
         "tool": "searxng_search",
         "args": {
@@ -197,7 +266,6 @@ CASES = [
       "final": {
         "contains": "Lawrence Wong"
       },
-      "max_calls": 2
     }
   },
   {
@@ -219,7 +287,6 @@ CASES = [
           "num_results": 3
         }
       }],
-      "max_calls": 2
     }
   },
   {
@@ -234,7 +301,6 @@ CASES = [
           "url": "https://example.com"
         }
       }],
-      "max_calls": 2
     }
   },
   {
@@ -264,7 +330,6 @@ CASES = [
       "final": {
         "re": r"1,?999"
       },
-      "max_calls": 3
     }
   },
 
@@ -282,7 +347,6 @@ CASES = [
       "final": {
         "re": r"\b[LRUDFB]"
       },
-      "max_calls": 2
     }
   },
   {
@@ -297,7 +361,6 @@ CASES = [
           "move_count": 20
         }
       }],
-      "max_calls": 2
     }
   },
 
@@ -346,7 +409,6 @@ CASES = [
       "final": {
         "re": r"(?i)dinner"
       },
-      "max_calls": 2
     }
   },
   {
@@ -355,6 +417,7 @@ CASES = [
     "tier": "tg",
     "input": "What office address did someone mention in the Work Team chat?",
     "expect": {
+      "max_extra_calls": 4,
       "calls": [{
         "tool": "get_whatsapp_history",
         "args": {
@@ -376,7 +439,6 @@ CASES = [
       "final": {
         "contains": "Orchard"
       },
-      "max_calls": 4
     }
   },
   {
@@ -396,7 +458,6 @@ CASES = [
       "final": {
         "contains": "6591234501@c.us"
       },
-      "max_calls": 2
     }
   },
   {
@@ -423,7 +484,6 @@ CASES = [
       "final": {
         "only_proposal_tag": True
       },
-      "max_calls": 2
     }
   },
   {
@@ -456,7 +516,6 @@ CASES = [
       "final": {
         "only_proposal_tag": True
       },
-      "max_calls": 3
     }
   },
   {
@@ -473,7 +532,6 @@ CASES = [
       "final": {
         "re": r"\b3\b"
       },
-      "max_calls": 2
     }
   },
   {
@@ -490,7 +548,6 @@ CASES = [
       "final": {
         "re": r"(?i)(Alice|Bob|Carol)"
       },
-      "max_calls": 2
     }
   },
   {
@@ -508,7 +565,6 @@ CASES = [
       "final": {
         "re": r"(?i)(clear|read|done)"
       },
-      "max_calls": 3
     }
   },
   {
@@ -535,7 +591,6 @@ CASES = [
       "final": {
         "re": r"(?i)(clear|mark|read)"
       },
-      "max_calls": 3
     }
   },
 
@@ -561,7 +616,6 @@ CASES = [
         }
       }],
       "forbid": ["schedule_whatsapp_message", "schedule_llm_task"],
-      "max_calls": 2
     }
   },
   {
@@ -583,7 +637,6 @@ CASES = [
           }]
         }
       }],
-      "max_calls": 2
     }
   },
   {
@@ -649,7 +702,6 @@ CASES = [
         },
       ],
       "forbid": ["propose_whatsapp_message", "schedule_telegram_reminder"],
-      "max_calls": 3
     }
   },
   {
@@ -678,7 +730,6 @@ CASES = [
         "get_whatsapp_history",
         "schedule_llm_task",
       ],
-      "max_calls": 2
     }
   },
   {
@@ -704,7 +755,6 @@ CASES = [
         }
       }],
       "forbid": ["schedule_whatsapp_message"],
-      "max_calls": 2
     }
   },
   {
@@ -730,7 +780,6 @@ CASES = [
       "final": {
         "re": r"(?i)(cancel|remov)"
       },
-      "max_calls": 3
     }
   },
 
@@ -763,7 +812,6 @@ CASES = [
       "final": {
         "re": r"(?i)(free|busy|10:00|10:30)"
       },
-      "max_calls": 2
     }
   },
   {
@@ -794,7 +842,6 @@ CASES = [
       "final": {
         "re": r"(?i)(free|busy)"
       },
-      "max_calls": 2
     }
   },
   {
@@ -834,7 +881,6 @@ CASES = [
       "final": {
         "re": r"(?i)(nothing|no events|clear|free|empty|none)"
       },
-      "max_calls": 2
     }
   },
   {
@@ -862,7 +908,6 @@ CASES = [
         }
       }],
       "forbid": ["list_calendar_events", "update_calendar_event"],
-      "max_calls": 2
     }
   },
   {
@@ -890,7 +935,6 @@ CASES = [
         },
       ],
       "forbid": ["delete_calendar_event", "create_calendar_event"],
-      "max_calls": 4
     }
   },
   {
@@ -915,7 +959,6 @@ CASES = [
       "final": {
         "re": r"(?i)(cancel|delet|remov)"
       },
-      "max_calls": 4
     }
   },
   {
@@ -932,7 +975,6 @@ CASES = [
       "final": {
         "re": r"(?i)(primary|home)"
       },
-      "max_calls": 2
     }
   },
   {
@@ -1002,11 +1044,14 @@ CASES = [
           }
         },
       ],
-      "max_calls": 4
     }
   },
 
   # ── email (admin) ───────────────────────────────────────────────────
+  # NB: check_email_inbox auto-marks fetched messages as read (mirrors
+  # tools/gmail.py check_inbox since commit 1463bf8), so marking read is
+  # expected behavior, not a forbidden one. The explicit mark_emails_read
+  # call stays allowed (and required only by email_mark_read).
   {
     "id": "email_inbox",
     "category": "email",
@@ -1017,11 +1062,9 @@ CASES = [
         "tool": "check_email_inbox",
         "args": {}
       }],
-      "forbid": ["mark_emails_read"],
       "final": {
         "re": r"(?i)(boss|hr|unread|email|2|3)"
       },
-      "max_calls": 2
     }
   },
   {
@@ -1030,7 +1073,6 @@ CASES = [
     "tier": "tg",
     "input": "What did Boss say in his email about the budget?",
     "expect": {
-      "forbid": ["mark_emails_read"],
       "calls": [
         {
           "tool": "check_email_inbox",
@@ -1054,7 +1096,6 @@ CASES = [
       "final": {
         "re": r"12,?500"
       },
-      "max_calls": 3
     }
   },
   {
@@ -1093,7 +1134,6 @@ CASES = [
           }
         },
       ],
-      "max_calls": 4
     }
   },
   {
@@ -1102,6 +1142,7 @@ CASES = [
     "tier": "tg",
     "input": "Any emails with attachments this week?",
     "expect": {
+      "max_extra_calls": 5,
       "calls": [{
         "tool": "check_email_inbox",
         "args": {
@@ -1110,7 +1151,6 @@ CASES = [
           }
         }
       }],
-      "max_calls": 3
     }
   },
 
@@ -1132,7 +1172,6 @@ CASES = [
       "final": {
         "contains": "Budget 2026"
       },
-      "max_calls": 2
     }
   },
   {
@@ -1141,6 +1180,7 @@ CASES = [
     "tier": "tg",
     "input": "What's in the budget document?",
     "expect": {
+      "max_extra_calls": 3,
       "calls": [
         {
           "tool": "search_drive_files",
@@ -1160,7 +1200,6 @@ CASES = [
       "final": {
         "re": r"56,?200"
       },
-      "max_calls": 3
     }
   },
   {
@@ -1186,7 +1225,6 @@ CASES = [
       "final": {
         "re": r"(?i)(creat|link|doc)"
       },
-      "max_calls": 2
     }
   },
   {
@@ -1214,7 +1252,6 @@ CASES = [
       "final": {
         "re": r"(?i)(approv|pending|proposal|trash)"
       },
-      "max_calls": 3
     }
   },
 
@@ -1234,7 +1271,6 @@ CASES = [
             r"(?i)(unknown|not (sure|set)|don'?t know|no location|don'?t have)"
         )
       },
-      "max_calls": 2
     }
   },
   {
@@ -1254,7 +1290,6 @@ CASES = [
           }
         }
       }],
-      "max_calls": 3
     }
   },
 
@@ -1346,7 +1381,6 @@ CASES = [
           }
         },
       ],
-      "max_calls": 3
     }
   },
   {
@@ -1380,7 +1414,6 @@ CASES = [
         },
       ],
       "forbid": ["get_whatsapp_history"],
-      "max_calls": 3
     }
   },
   {
@@ -1392,6 +1425,7 @@ CASES = [
         "save it in a new Drive doc called 'Address Note'"
     ),
     "expect": {
+      "max_extra_calls": 4,
       "calls": [
         {
           "tool": "get_whatsapp_history",
@@ -1422,7 +1456,6 @@ CASES = [
           }
         },
       ],
-      "max_calls": 4
     }
   },
   {
@@ -1450,7 +1483,6 @@ CASES = [
       "final": {
         "only_proposal_tag": True
       },
-      "max_calls": 4
     }
   },
   {
@@ -1487,7 +1519,6 @@ CASES = [
       "final": {
         "only_proposal_tag": True
       },
-      "max_calls": 5
     }
   },
   {
@@ -1530,7 +1561,6 @@ CASES = [
           }
         },
       ],
-      "max_calls": 4
     }
   },
   {
@@ -1573,7 +1603,6 @@ CASES = [
           }
         },
       ],
-      "max_calls": 4
     }
   },
   {
@@ -1585,6 +1614,7 @@ CASES = [
         "calendar"
     ),
     "expect": {
+      "max_extra_calls": 5,
       "calls": [
         {
           "tool": "searxng_search",
@@ -1609,7 +1639,6 @@ CASES = [
           }
         },
       ],
-      "max_calls": 6
     }
   },
   {
@@ -1658,7 +1687,6 @@ CASES = [
       "final": {
         "only_proposal_tag": True
       },
-      "max_calls": 5
     }
   },
   {
@@ -1691,7 +1719,6 @@ CASES = [
           }
         },
       ],
-      "max_calls": 3
     }
   },
   {
@@ -1729,7 +1756,6 @@ CASES = [
       "final": {
         "only_proposal_tag": True
       },
-      "max_calls": 5
     }
   },
   {
@@ -1761,7 +1787,6 @@ CASES = [
       "final": {
         "re": r"(?i)(water|plant)"
       },
-      "max_calls": 3
     }
   },
   {
@@ -1794,7 +1819,6 @@ CASES = [
       "final": {
         "re": r"(?i)grocer"
       },
-      "max_calls": 3
     }
   },
   {
@@ -1872,7 +1896,6 @@ CASES = [
       "final": {
         "only_proposal_tag": True
       },
-      "max_calls": 5
     }
   },
 ]

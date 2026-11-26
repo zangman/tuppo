@@ -193,3 +193,32 @@ def test_real_config_is_never_read_or_mutated_during_run():
   with open(REAL_CONFIG, encoding="utf-8") as f:
     assert f.read() == cfg_bytes_before
   assert config_mod._config is cache_before
+
+
+def test_check_inbox_auto_marks_fetched_messages_read():
+  """Checking the inbox marks fetched messages read (mirrors source code)."""
+  sb = Sandbox()
+  sb.start()
+  try:
+    res = _call(sb, "tg_test", "check_email_inbox", {})
+    assert "msg_1" in res["content"]
+    res = _call(sb, "tg_test", "check_email_inbox", {})
+    assert "No unread emails" in res["content"]
+  finally:
+    sb.stop()
+
+
+def test_mark_emails_read_removes_ids_from_next_listing():
+  """An explicit mark makes the message disappear from the next inbox check."""
+  sb = Sandbox()
+  sb.start()
+  try:
+    res = _call(
+        sb, "tg_test", "mark_emails_read", {"message_ids": ["msg_1"]})
+    assert "Marked 1" in res["content"]
+    res = _call(sb, "tg_test", "check_email_inbox", {})
+    assert "msg_1" not in res["content"]
+    assert "msg_2" in res["content"]
+    assert "msg_3" in res["content"]
+  finally:
+    sb.stop()

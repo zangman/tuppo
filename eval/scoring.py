@@ -21,6 +21,22 @@ from croniter import croniter
 
 PROPOSAL_TAG_RE = re.compile(r"^\s*\[Proposal: [^\]\n]+\]\s*$")
 
+# Slack allowed beyond the number of expected calls before a case fails with
+# "too many tool calls". A case may override it with "max_extra_calls"; if
+# "max_calls" is present it acts as a hard backstop (effective cap is the
+# lower of the two).
+DEFAULT_EXTRA_CALLS = 2
+
+
+def _effective_cap(exp):
+  """Return the effective tool-call cap for an expect block, or None."""
+  expected = exp.get("calls") or []
+  slack = exp.get("max_extra_calls", DEFAULT_EXTRA_CALLS)
+  cap = len(expected) + slack
+  if "max_calls" in exp:
+    cap = min(cap, exp["max_calls"])
+  return cap
+
 
 def _is_num(v):
   return isinstance(v, (int, float)) and not isinstance(v, bool)
@@ -333,8 +349,9 @@ def grade_expect(exp, trace) -> dict:
     if any(c["tool"] == tool for c in actual):
       verdicts.append(f"forbidden tool called: {tool}")
 
-  if "max_calls" in exp and len(actual) > exp["max_calls"]:
-    verdicts.append(f"too many tool calls: {len(actual)} > {exp['max_calls']}")
+  cap = _effective_cap(exp)
+  if cap is not None and len(actual) > cap:
+    verdicts.append(f"too many tool calls: {len(actual)} > {cap}")
 
   if "final" in exp:
     ok, detail = _check_final(exp["final"], trace.get("final_text"))

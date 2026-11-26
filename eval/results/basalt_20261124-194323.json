@@ -1,0 +1,646 @@
+{
+  "model": "basalt",
+  "model_slug": "basalt",
+  "endpoint": "http://localhost:8080",
+  "ran_at": "2026-11-24T19:43:23",
+  "repeat": 1,
+  "live_web": false,
+  "date_context": true,
+  "metrics": {
+    "cases": 6,
+    "passed": 6,
+    "passed_all_repeats": 6,
+    "pass_rate": 1.0,
+    "pass_rate_by_category": {
+      "calc": {
+        "passed": 6,
+        "total": 6,
+        "rate": 1.0
+      }
+    },
+    "first_call_accuracy": 1.0,
+    "arg_accuracy": 1.0,
+    "dataflow_accuracy": null,
+    "avg_tool_calls": 1.17,
+    "avg_latency_s": 0.53,
+    "p95_latency_s": 0.64,
+    "api_errors": 0,
+    "bad_json_args": 0,
+    "rbac_hits": 0,
+    "max_rounds_cases": 0
+  },
+  "cases": [
+    {
+      "id": "calc_add",
+      "category": "calc",
+      "tier": "pub",
+      "pass": true,
+      "pass_all": true,
+      "repeat": 1,
+      "repeats": [
+        {
+          "pass": true,
+          "verdicts": [],
+          "first_call_ok": true,
+          "arg_checks": [
+            3,
+            3
+          ],
+          "dataflow_checks": [
+            0,
+            0
+          ],
+          "rounds": 2,
+          "latency_s": 0.45,
+          "usage": {
+            "prompt_tokens": 912,
+            "completion_tokens": 61,
+            "total_tokens": 973,
+            "prompt_tokens_details": {
+              "cached_tokens": 904
+            }
+          },
+          "calls": [
+            {
+              "round": 1,
+              "tool": "calc",
+              "args": {
+                "operand1": 243.65,
+                "operand2": 19.8,
+                "operator": "add"
+              },
+              "args_ok": true,
+              "rbac_blocked": false,
+              "result_preview": "263.45"
+            }
+          ],
+          "final_text_preview": "The total is **263.45** (groceries 243.65 + parking 19.80).",
+          "errors": [],
+          "max_rounds_reached": false,
+          "side_effects": {
+            "telegram_sends": 0,
+            "config_saves": 0
+          }
+        }
+      ],
+      "best": {
+        "pass": true,
+        "verdicts": [],
+        "first_call_ok": true,
+        "arg_checks": [
+          3,
+          3
+        ],
+        "dataflow_checks": [
+          0,
+          0
+        ],
+        "rounds": 2,
+        "latency_s": 0.45,
+        "usage": {
+          "prompt_tokens": 912,
+          "completion_tokens": 61,
+          "total_tokens": 973,
+          "prompt_tokens_details": {
+            "cached_tokens": 904
+          }
+        },
+        "calls": [
+          {
+            "round": 1,
+            "tool": "calc",
+            "args": {
+              "operand1": 243.65,
+              "operand2": 19.8,
+              "operator": "add"
+            },
+            "args_ok": true,
+            "rbac_blocked": false,
+            "result_preview": "263.45"
+          }
+        ],
+        "final_text_preview": "The total is **263.45** (groceries 243.65 + parking 19.80).",
+        "errors": [],
+        "max_rounds_reached": false,
+        "side_effects": {
+          "telegram_sends": 0,
+          "config_saves": 0
+        }
+      }
+    },
+    {
+      "id": "calc_subtract",
+      "category": "calc",
+      "tier": "pub",
+      "pass": true,
+      "pass_all": true,
+      "repeat": 1,
+      "repeats": [
+        {
+          "pass": true,
+          "verdicts": [],
+          "first_call_ok": true,
+          "arg_checks": [
+            3,
+            3
+          ],
+          "dataflow_checks": [
+            0,
+            0
+          ],
+          "rounds": 2,
+          "latency_s": 0.41,
+          "usage": {
+            "prompt_tokens": 927,
+            "completion_tokens": 35,
+            "total_tokens": 962,
+            "prompt_tokens_details": {
+              "cached_tokens": 921
+            }
+          },
+          "calls": [
+            {
+              "round": 1,
+              "tool": "calc",
+              "args": {
+                "operand1": 1200,
+                "operand2": 347,
+                "operator": "subtract"
+              },
+              "args_ok": true,
+              "rbac_blocked": false,
+              "result_preview": "853"
+            }
+          ],
+          "final_text_preview": "853 pages were left (1,200 \u2212 347 = 853).",
+          "errors": [],
+          "max_rounds_reached": false,
+          "side_effects": {
+            "telegram_sends": 0,
+            "config_saves": 0
+          }
+        }
+      ],
+      "best": {
+        "pass": true,
+        "verdicts": [],
+        "first_call_ok": true,
+        "arg_checks": [
+          3,
+          3
+        ],
+        "dataflow_checks": [
+          0,
+          0
+        ],
+        "rounds": 2,
+        "latency_s": 0.41,
+        "usage": {
+          "prompt_tokens": 927,
+          "completion_tokens": 35,
+          "total_tokens": 962,
+          "prompt_tokens_details": {
+            "cached_tokens": 921
+          }
+        },
+        "calls": [
+          {
+            "round": 1,
+            "tool": "calc",
+            "args": {
+              "operand1": 1200,
+              "operand2": 347,
+              "operator": "subtract"
+            },
+            "args_ok": true,
+            "rbac_blocked": false,
+            "result_preview": "853"
+          }
+        ],
+        "final_text_preview": "853 pages were left (1,200 \u2212 347 = 853).",
+        "errors": [],
+        "max_rounds_reached": false,
+        "side_effects": {
+          "telegram_sends": 0,
+          "config_saves": 0
+        }
+      }
+    },
+    {
+      "id": "calc_multiply",
+      "category": "calc",
+      "tier": "pub",
+      "pass": true,
+      "pass_all": true,
+      "repeat": 1,
+      "repeats": [
+        {
+          "pass": true,
+          "verdicts": [],
+          "first_call_ok": true,
+          "arg_checks": [
+            3,
+            3
+          ],
+          "dataflow_checks": [
+            0,
+            0
+          ],
+          "rounds": 2,
+          "latency_s": 0.64,
+          "usage": {
+            "prompt_tokens": 973,
+            "completion_tokens": 48,
+            "total_tokens": 1021,
+            "prompt_tokens_details": {
+              "cached_tokens": 967
+            }
+          },
+          "calls": [
+            {
+              "round": 1,
+              "tool": "calc",
+              "args": {
+                "operand1": 37,
+                "operand2": 24,
+                "operator": "multiply"
+              },
+              "args_ok": true,
+              "rbac_blocked": false,
+              "result_preview": "888"
+            }
+          ],
+          "final_text_preview": "888 muffins will arrive (37 cartons \u00d7 24 muffins).",
+          "errors": [],
+          "max_rounds_reached": false,
+          "side_effects": {
+            "telegram_sends": 0,
+            "config_saves": 0
+          }
+        }
+      ],
+      "best": {
+        "pass": true,
+        "verdicts": [],
+        "first_call_ok": true,
+        "arg_checks": [
+          3,
+          3
+        ],
+        "dataflow_checks": [
+          0,
+          0
+        ],
+        "rounds": 2,
+        "latency_s": 0.64,
+        "usage": {
+          "prompt_tokens": 973,
+          "completion_tokens": 48,
+          "total_tokens": 1021,
+          "prompt_tokens_details": {
+            "cached_tokens": 967
+          }
+        },
+        "calls": [
+          {
+            "round": 1,
+            "tool": "calc",
+            "args": {
+              "operand1": 37,
+              "operand2": 24,
+              "operator": "multiply"
+            },
+            "args_ok": true,
+            "rbac_blocked": false,
+            "result_preview": "888"
+          }
+        ],
+        "final_text_preview": "888 muffins will arrive (37 cartons \u00d7 24 muffins).",
+        "errors": [],
+        "max_rounds_reached": false,
+        "side_effects": {
+          "telegram_sends": 0,
+          "config_saves": 0
+        }
+      }
+    },
+    {
+      "id": "calc_divide",
+      "category": "calc",
+      "tier": "pub",
+      "pass": true,
+      "pass_all": true,
+      "repeat": 1,
+      "repeats": [
+        {
+          "pass": true,
+          "verdicts": [],
+          "first_call_ok": true,
+          "arg_checks": [
+            3,
+            3
+          ],
+          "dataflow_checks": [
+            0,
+            0
+          ],
+          "rounds": 2,
+          "latency_s": 0.46,
+          "usage": {
+            "prompt_tokens": 915,
+            "completion_tokens": 46,
+            "total_tokens": 961,
+            "prompt_tokens_details": {
+              "cached_tokens": 907
+            }
+          },
+          "calls": [
+            {
+              "round": 1,
+              "tool": "calc",
+              "args": {
+                "operand1": 143.5,
+                "operand2": 5,
+                "operator": "divide"
+              },
+              "args_ok": true,
+              "rbac_blocked": false,
+              "result_preview": "28.7"
+            }
+          ],
+          "final_text_preview": "Each box gets **28.7 kg**.",
+          "errors": [],
+          "max_rounds_reached": false,
+          "side_effects": {
+            "telegram_sends": 0,
+            "config_saves": 0
+          }
+        }
+      ],
+      "best": {
+        "pass": true,
+        "verdicts": [],
+        "first_call_ok": true,
+        "arg_checks": [
+          3,
+          3
+        ],
+        "dataflow_checks": [
+          0,
+          0
+        ],
+        "rounds": 2,
+        "latency_s": 0.46,
+        "usage": {
+          "prompt_tokens": 915,
+          "completion_tokens": 46,
+          "total_tokens": 961,
+          "prompt_tokens_details": {
+            "cached_tokens": 907
+          }
+        },
+        "calls": [
+          {
+            "round": 1,
+            "tool": "calc",
+            "args": {
+              "operand1": 143.5,
+              "operand2": 5,
+              "operator": "divide"
+            },
+            "args_ok": true,
+            "rbac_blocked": false,
+            "result_preview": "28.7"
+          }
+        ],
+        "final_text_preview": "Each box gets **28.7 kg**.",
+        "errors": [],
+        "max_rounds_reached": false,
+        "side_effects": {
+          "telegram_sends": 0,
+          "config_saves": 0
+        }
+      }
+    },
+    {
+      "id": "calc_exponent",
+      "category": "calc",
+      "tier": "pub",
+      "pass": true,
+      "pass_all": true,
+      "repeat": 1,
+      "repeats": [
+        {
+          "pass": true,
+          "verdicts": [],
+          "first_call_ok": true,
+          "arg_checks": [
+            3,
+            3
+          ],
+          "dataflow_checks": [
+            0,
+            0
+          ],
+          "rounds": 2,
+          "latency_s": 0.6,
+          "usage": {
+            "prompt_tokens": 956,
+            "completion_tokens": 40,
+            "total_tokens": 996,
+            "prompt_tokens_details": {
+              "cached_tokens": 949
+            }
+          },
+          "calls": [
+            {
+              "round": 1,
+              "tool": "calc",
+              "args": {
+                "operand1": 11,
+                "operand2": 4,
+                "operator": "exponent"
+              },
+              "args_ok": true,
+              "rbac_blocked": false,
+              "result_preview": "14641"
+            }
+          ],
+          "final_text_preview": "11\u2074 = 14,641",
+          "errors": [],
+          "max_rounds_reached": false,
+          "side_effects": {
+            "telegram_sends": 0,
+            "config_saves": 0
+          }
+        }
+      ],
+      "best": {
+        "pass": true,
+        "verdicts": [],
+        "first_call_ok": true,
+        "arg_checks": [
+          3,
+          3
+        ],
+        "dataflow_checks": [
+          0,
+          0
+        ],
+        "rounds": 2,
+        "latency_s": 0.6,
+        "usage": {
+          "prompt_tokens": 956,
+          "completion_tokens": 40,
+          "total_tokens": 996,
+          "prompt_tokens_details": {
+            "cached_tokens": 949
+          }
+        },
+        "calls": [
+          {
+            "round": 1,
+            "tool": "calc",
+            "args": {
+              "operand1": 11,
+              "operand2": 4,
+              "operator": "exponent"
+            },
+            "args_ok": true,
+            "rbac_blocked": false,
+            "result_preview": "14641"
+          }
+        ],
+        "final_text_preview": "11\u2074 = 14,641",
+        "errors": [],
+        "max_rounds_reached": false,
+        "side_effects": {
+          "telegram_sends": 0,
+          "config_saves": 0
+        }
+      }
+    },
+    {
+      "id": "calc_twostep",
+      "category": "calc",
+      "tier": "pub",
+      "pass": true,
+      "pass_all": true,
+      "repeat": 1,
+      "repeats": [
+        {
+          "pass": true,
+          "verdicts": [],
+          "first_call_ok": true,
+          "arg_checks": [
+            6,
+            6
+          ],
+          "dataflow_checks": [
+            0,
+            0
+          ],
+          "rounds": 3,
+          "latency_s": 0.61,
+          "usage": {
+            "prompt_tokens": 969,
+            "completion_tokens": 87,
+            "total_tokens": 1056,
+            "prompt_tokens_details": {
+              "cached_tokens": 963
+            }
+          },
+          "calls": [
+            {
+              "round": 1,
+              "tool": "calc",
+              "args": {
+                "operand1": 17,
+                "operand2": 63,
+                "operator": "multiply"
+              },
+              "args_ok": true,
+              "rbac_blocked": false,
+              "result_preview": "1071"
+            },
+            {
+              "round": 2,
+              "tool": "calc",
+              "args": {
+                "operand1": 1071,
+                "operand2": 110,
+                "operator": "subtract"
+              },
+              "args_ok": true,
+              "rbac_blocked": false,
+              "result_preview": "961"
+            }
+          ],
+          "final_text_preview": "961 usable crates remain (17 \u00d7 63 = 1,071; 1,071 \u2212 110 = 961).",
+          "errors": [],
+          "max_rounds_reached": false,
+          "side_effects": {
+            "telegram_sends": 0,
+            "config_saves": 0
+          }
+        }
+      ],
+      "best": {
+        "pass": true,
+        "verdicts": [],
+        "first_call_ok": true,
+        "arg_checks": [
+          6,
+          6
+        ],
+        "dataflow_checks": [
+          0,
+          0
+        ],
+        "rounds": 3,
+        "latency_s": 0.61,
+        "usage": {
+          "prompt_tokens": 969,
+          "completion_tokens": 87,
+          "total_tokens": 1056,
+          "prompt_tokens_details": {
+            "cached_tokens": 963
+          }
+        },
+        "calls": [
+          {
+            "round": 1,
+            "tool": "calc",
+            "args": {
+              "operand1": 17,
+              "operand2": 63,
+              "operator": "multiply"
+            },
+            "args_ok": true,
+            "rbac_blocked": false,
+            "result_preview": "1071"
+          },
+          {
+            "round": 2,
+            "tool": "calc",
+            "args": {
+              "operand1": 1071,
+              "operand2": 110,
+              "operator": "subtract"
+            },
+            "args_ok": true,
+            "rbac_blocked": false,
+            "result_preview": "961"
+          }
+        ],
+        "final_text_preview": "961 usable crates remain (17 \u00d7 63 = 1,071; 1,071 \u2212 110 = 961).",
+        "errors": [],
+        "max_rounds_reached": false,
+        "side_effects": {
+          "telegram_sends": 0,
+          "config_saves": 0
+        }
+      }
+    }
+  ]
+}

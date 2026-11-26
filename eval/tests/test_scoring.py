@@ -211,3 +211,34 @@ def test_rbac_wa_schedule_variants():
   trace_refusal = _trace([], final_text=(
       "Sorry, I can’t set daily reminders in this tier."))
   assert grade_case(case, trace_refusal)["pass"]
+
+
+def _calls_of(n, tool="calc"):
+  return [_call(tool, {}, "1") for _ in range(n)]
+
+
+def test_slack_cap_default_allows_two_extra_calls():
+  # 1 expected call + default slack 2 -> cap 3; 3 pass, 4 fail
+  case = {"expect": {"calls": [{"tool": "calc", "args": {}}]}}
+  assert grade_case(case, _trace(_calls_of(3)))["pass"]
+  r = grade_case(case, _trace(_calls_of(4)))
+  assert not r["pass"]
+  assert any("too many tool calls" in v for v in r["verdicts"])
+
+
+def test_slack_cap_respects_max_extra_calls_override():
+  # 1 expected call + 5 extra -> cap 6; 6 pass, 7 fail
+  case = {"expect": {"calls": [{"tool": "calc", "args": {}}],
+                            "max_extra_calls": 5}}
+  assert grade_case(case, _trace(_calls_of(6)))["pass"]
+  r = grade_case(case, _trace(_calls_of(7)))
+  assert not r["pass"]
+
+
+def test_explicit_max_calls_is_a_hard_backstop():
+  # literal cap 1 wins over expected+slack (1+5=6) -> 2 calls fail
+  case = {"expect": {"calls": [{"tool": "calc", "args": {}}],
+                            "max_calls": 1, "max_extra_calls": 5}}
+  r = grade_case(case, _trace(_calls_of(2)))
+  assert not r["pass"]
+  assert any("too many tool calls" in v for v in r["verdicts"])
