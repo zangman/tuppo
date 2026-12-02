@@ -18,18 +18,27 @@ PUBLIC_TOOLS = [
     "type": "function",
     "function": {
       "name": "calc",
-      "description": "Perform a mathematical operation",
+      "description": (
+        "Perform a mathematical operation. You MUST use this tool for ANY "
+        "arithmetic or calculation, even trivial ones - never compute "
+        "numbers in your head or by hand. Do not skip it because the "
+        "question looks simple. For multi-step problems, call it once per "
+        "step and use the returned value in the next step."
+      ),
       "parameters": {
         "type": "object",
         "properties": {
           "operand1": {
-            "type": "number"
+            "type": "number",
+            "description": "The first number in the operation"
           },
           "operand2": {
-            "type": "number"
+            "type": "number",
+            "description": "The second number in the operation"
           },
           "operator": {
             "type": "string",
+            "description": "The operation to perform",
             "enum": ["add", "subtract", "multiply", "divide", "exponent"]
           },
         },

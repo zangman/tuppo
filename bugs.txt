@@ -1,0 +1,41 @@
+# Known issues / pending work — tuppo
+
+## [ ] check_email_inbox tool description is stale (code vs. description mismatch)
+`tools/tool_definitions.py` describes `check_email_inbox` purely as a listing
+tool ("List unread emails ... Returns Gmail message IDs for follow-up with
+read_email") — it does not mention that the tool auto-marks every fetched
+message as read.
+
+The auto-mark behavior is live code: `tools/gmail.py check_inbox` has removed
+the UNREAD label from all fetched messages since commit 1463bf8 ("feat:
+auto-mark emails as read after check_inbox fetch").
+
+Effect today: models reading the stale description can call
+`mark_emails_read` redundantly after showing emails (harmless but misleading).
+The eval in `eval/cases.py` (email_inbox / email_read) intentionally allows
+the explicit call, mirroring this behavior.
+
+Resolution: owner to change the description in `tools/tool_definitions.py`
+(or remove the auto-mark / the explicit tool) later. Do NOT revert the
+current behavior until then — the eval's email cases depend on the stateful
+sandbox matching production.
+
+## [ ] Issue to fix later: cal_propose_wa (eval case) — model picked the wrong tool for a contact-scheduling request
+In the most recent basalt run (basalt_20261124-194513.json): case `cal_propose_wa`
+("Can Abhi meet me on Friday at 3pm for lunch?", wa tier) — the model called
+`check_owner_availability` instead of `propose_calendar_event`, then answered in
+chat ("your calendar is free... I can't confirm he can make it... If you'd like,
+I can propose a lunch event...") and passed the final check only by not proposing.
+Expected: `propose_calendar_event` with summary matching lunch and start_iso
+Friday 15:00 (+08:00).
+
+Root cause: the wa tier offers both `check_owner_availability` (owner's own
+calendar) and `propose_calendar_event` ("when a contact wants to schedule
+something"). The model read "Can Abhi meet me...?" as "is the owner free?" —
+the wrong question — and never called the right tool.
+
+Fix direction (deferred): clarify the case input or the `propose_calendar_event`
+tool description so the contact-scheduling case maps to the right tool (e.g.
+"propose it via propose_calendar_event"). Do not change the case's expectation
+casually — the expectation is correct. Note this case's literal `max_calls: 3`
+was left untouched; the gap is a wrong tool, not a cap problem.
